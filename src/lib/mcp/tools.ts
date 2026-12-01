@@ -1085,6 +1085,217 @@ const deletePhase: McpTool = {
   },
 };
 
+/* -------------------------------------------------------------------------- */
+/* Coding agent                                                                */
+/* -------------------------------------------------------------------------- */
+
+const TRIAGE_SIZES = ["MINOR", "MEDIUM", "MAJOR", "NEEDS_INFO"] as const;
+const TRIAGE_TYPES = ["BUG", "DESIGN", "FEATURE", "QA", "SECURITY", "OTHER"] as const;
+
+const TRIAGE_SIZE_LABELS: Record<(typeof TRIAGE_SIZES)[number], string> = {
+  MINOR: "Minor",
+  MEDIUM: "Medium",
+  MAJOR: "Major",
+  NEEDS_INFO: "Needs more information",
+};
+
+const getAgentBrief: McpTool = {
+  name: "get_agent_brief",
+  description:
+    "Coding agent: everything needed to work on one task — the task with its " +
+    "comments and attachments, any earlier triage, and the project's agent " +
+    "settings (mode, repository, base branch, install/build/test/lint " +
+    "commands, database setup, blocked paths, diff limit, who to escalate to, " +
+    "project notes). Call this first on every task you are given.",
+  inputSchema: object({ task_id: str("Task id") }, ["task_id"]),
+  schema: z.object({ task_id: z.uuid() }),
+  async run(args, actor) {
+    const { task_id } = args as { task_id: string };
+
+    const task = await prisma.task.findUnique({
+      where: { id: task_id },
+      relationLoadStrategy: "join",
+      select: {
+        ...TASK_SUMMARY,
+        description: true,
+        createdBy: { select: { email: true, name: true } },
+        comments: {
+          select: {
+            content: true,
+            createdAt: true,
+            author: { select: { email: true, name: true, kind: true } },
+          },
+          orderBy: { createdAt: "asc" },
+        },
+        attachments: {
+          select: { filename: true, url: true, mimeType: true },
+          orderBy: { createdAt: "asc" },
+        },
+        triage: {
+          select: { size: true, type: true, confidence: true, reasoning: true, verdict: true },
+        },
+      },
+    });
+    if (!task) notFound(task_id);
+    await requireProjectAccess(actor, task!.projectId, "VIEWER", task_id);
+
+    if (!task!.projectId) {
+      throw new McpToolError("This task is not in a project, so it has no coding agent");
+    }
+    const settings = await prisma.projectAgentSettings.findUnique({
+      where: { projectId: task!.projectId },
+      select: {
+        mode: true,
+        repoUrl: true,
+        baseBranch: true,
+        installCommand: true,
+        buildCommand: true,
+        testCommand: true,
+        lintCommand: true,
+        database: true,
+        dbSetupCommand: true,
+        dbSeedCommand: true,
+        blockedPaths: true,
+        maxDiffLines: true,
+        instructions: true,
+        agentUser: { select: { email: true } },
+        escalateTo: { select: { email: true, name: true } },
+      },
+    });
+    if (!settings) {
+      throw new McpToolError("This task's project has no coding agent configured");
+    }
+
+    const { comments, description, projectId: _projectId, ...rest } = task!;
+    void _projectId;
+    return {
+      task: {
+        ...rest,
+        description: description ? toPlainText(String(description)) : null,
+        // Oldest first: the conversation reads in order.
+        comments: comments.map((comment) => ({
+          ...comment,
+          content: toPlainText(String(comment.content)),
+        })),
+      },
+      agent_settings: {
+        mode: settings.mode,
+        agent_email: settings.agentUser.email,
+        repo_url: settings.repoUrl,
+        base_branch: settings.baseBranch,
+        commands: {
+          install: settings.installCommand,
+          build: settings.buildCommand,
+          test: settings.testCommand,
+          lint: settings.lintCommand,
+        },
+        database: {
+          engine: settings.database,
+          setup: settings.dbSetupCommand,
+          seed: settings.dbSeedCommand,
+        },
+        blocked_paths: settings.blockedPaths,
+        max_diff_lines: settings.maxDiffLines,
+        escalate_to: settings.escalateTo,
+        instructions: settings.instructions,
+      },
+    };
+  },
+};
+
+const setTriage: McpTool = {
+  name: "set_triage",
+  description:
+    "Coding agent: record your triage of a task — how big it is, what kind it " +
+    "is, how confident you are and why. Replaces any earlier triage and posts " +
+    "it as a comment so the team can see it. MINOR means small, contained and " +
+    "safe: no blocked paths, no schema/migration, auth, payment or dependency " +
+    "changes, well under the diff limit. Anything else is MEDIUM or MAJOR. " +
+    "NEEDS_INFO when the task cannot be acted on as written.",
+  inputSchema: object(
+    {
+      task_id: str("Task id"),
+      size: enumOf(TRIAGE_SIZES, "How big the change is"),
+      type: enumOf(TRIAGE_TYPES, "What kind of request it is"),
+      confidence: {
+        type: "number",
+        minimum: 0,
+        maximum: 1,
+        description: "Your confidence in this triage, 0 to 1",
+      },
+      reasoning: str(
+        "Why: what is wrong, where in the code, and what the fix would touch. " +
+          "Markdown is supported."
+      ),
+    },
+    ["task_id", "size", "type", "confidence", "reasoning"]
+  ),
+  schema: z.object({
+    task_id: z.uuid(),
+    size: z.enum(TRIAGE_SIZES),
+    type: z.enum(TRIAGE_TYPES),
+    confidence: z.number().min(0).max(1),
+    reasoning: z.string().trim().min(1).max(20_000),
+  }),
+  async run(args, actor) {
+    const input = args as {
+      task_id: string;
+      size: (typeof TRIAGE_SIZES)[number];
+      type: (typeof TRIAGE_TYPES)[number];
+      confidence: number;
+      reasoning: string;
+    };
+
+    const task = await prisma.task.findUnique({
+      where: { id: input.task_id },
+      select: { projectId: true },
+    });
+    if (!task) notFound(input.task_id);
+    await requireProjectAccess(actor, task!.projectId, "EDITOR", input.task_id);
+
+    const fields = {
+      size: input.size,
+      type: input.type,
+      confidence: input.confidence,
+      reasoning: input.reasoning,
+      triagedById: actor.id,
+      // A new triage has not been judged yet.
+      verdict: null,
+      verdictNote: null,
+      verdictById: null,
+      verdictAt: null,
+    };
+    const triage = await prisma.taskTriage.upsert({
+      where: { taskId: input.task_id },
+      create: { taskId: input.task_id, ...fields },
+      update: fields,
+      select: { size: true, type: true, confidence: true, updatedAt: true },
+    });
+
+    const typeLabel = input.type.charAt(0) + input.type.slice(1).toLowerCase();
+    const content = asStoredRichText(
+      `**Triage: ${TRIAGE_SIZE_LABELS[input.size]} · ${typeLabel}** ` +
+        `(confidence ${Math.round(input.confidence * 100)}%)\n\n${input.reasoning}`
+    );
+    if (content) {
+      const comment = await prisma.comment.create({
+        data: { content, taskId: input.task_id, authorId: actor.id },
+        select: { id: true },
+      });
+      after(() =>
+        notifyCommentAdded({
+          taskId: input.task_id,
+          commentId: comment.id,
+          commentHtml: content,
+          actorId: actor.id,
+        })
+      );
+    }
+
+    return { triage };
+  },
+};
+
 export const TOOLS: McpTool[] = [
   listTasks,
   getTask,
@@ -1100,6 +1311,8 @@ export const TOOLS: McpTool[] = [
   createPhase,
   updatePhase,
   deletePhase,
+  getAgentBrief,
+  setTriage,
 ];
 
 export const TOOLS_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]));

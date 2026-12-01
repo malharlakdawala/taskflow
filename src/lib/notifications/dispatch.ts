@@ -25,6 +25,7 @@ import { toPlainText } from "@/lib/utils";
 import { PRIORITY_ITEMS, STATUS_ITEMS } from "@/lib/types";
 import type { TaskPriority, TaskStatus } from "@/generated/prisma/enums";
 import { reportError } from "@/lib/report-error";
+import { maybeStartAgentRun } from "@/lib/agent/dispatch";
 
 /**
  * Decides who hears about what, and over which channel.
@@ -127,6 +128,10 @@ export async function notifyTaskAssigned({
   if (assigneeId === previousAssigneeId) return;
   if (assigneeId === actorId) return;
 
+  // Every assignment path ends here, which makes it the one place an
+  // assignment to the coding agent can be noticed. A person is a no-op.
+  await maybeStartAgentRun({ taskId, assigneeId });
+
   try {
     const [task, actor] = await Promise.all([
       prisma.task.findUnique({
@@ -220,6 +225,12 @@ export async function notifyTasksAssigned({
       previousAssigneeId: null,
       actorId,
     });
+  }
+
+  // Bulk-assigning to the coding agent queues one run per task. In sequence:
+  // the worker takes one job at a time anyway.
+  for (const taskId of taskIds) {
+    await maybeStartAgentRun({ taskId, assigneeId });
   }
 
   try {

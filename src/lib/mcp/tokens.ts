@@ -84,6 +84,7 @@ export async function userForToken(token: string): Promise<AppUser | null> {
           name: true,
           avatarUrl: true,
           role: true,
+          kind: true,
           status: true,
           emailOnAssigned: true,
           emailOnComment: true,
