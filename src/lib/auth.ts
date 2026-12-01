@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
-import type { UserRole, UserStatus } from "@/generated/prisma/enums";
+import type { UserKind, UserRole, UserStatus } from "@/generated/prisma/enums";
 
 export const unauthorized = () =>
   NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -49,6 +49,8 @@ export type AppUser = {
   name: string | null;
   avatarUrl: string | null;
   role: UserRole;
+  /** AGENT accounts act only through MCP; see requireMember. */
+  kind: UserKind;
   status: UserStatus;
   emailOnAssigned: boolean;
   emailOnComment: boolean;
@@ -76,6 +78,7 @@ export async function getAppUser(): Promise<AppUser | null> {
       name: true,
       avatarUrl: true,
       role: true,
+      kind: true,
       status: true,
       emailOnAssigned: true,
       emailOnComment: true,
@@ -93,6 +96,13 @@ export async function requireMember(): Promise<Guard> {
   const user = await getAppUser();
   if (!user) return { ok: false, response: unauthorized() };
   if (user.status !== "ACTIVE") return { ok: false, response: pendingApproval() };
+  // An agent works through its MCP token and nothing else. It is created with
+  // a password nobody knows and a banned login, so this should never fire —
+  // it is the second lock, and the one that keeps the vault routes (gated on
+  // project EDITOR, which agents are) out of reach whatever happens upstream.
+  if (user.kind === "AGENT") {
+    return { ok: false, response: forbidden("Agent accounts use the MCP endpoint only") };
+  }
   return { ok: true, user };
 }
 

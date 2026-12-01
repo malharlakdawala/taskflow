@@ -59,6 +59,16 @@ enum UserRole {
   @@map("user_role")
 }
 
+/// A HUMAN signs in to the web app. An AGENT is a coding agent (Claude Code on
+/// the agent VM) that only ever acts through the MCP endpoint with its token —
+/// it has no web session, can never be an admin, and never reaches the vault.
+enum UserKind {
+  HUMAN
+  AGENT
+
+  @@map("user_kind")
+}
+
 /// New sign-ups start PENDING and cannot read any data until an admin approves.
 enum UserStatus {
   PENDING
@@ -90,6 +100,7 @@ model User {
   name            String?
   avatarUrl       String?
   role            UserRole         @default(MEMBER)
+  kind            UserKind         @default(HUMAN)
   status          UserStatus       @default(PENDING)
   approvedAt      DateTime?        @db.Timestamptz(6)
   approvedById    String?          @db.Uuid
@@ -112,6 +123,11 @@ model User {
   actedOn         Notification[]  @relation("NotificationActor")
   apiTokens       ApiToken[]
   invitationsSent Invitation[]     @relation("InvitationInvitedBy")
+  agentFor        ProjectAgentSettings[] @relation("AgentSettingsAgent")
+  escalationFor   ProjectAgentSettings[] @relation("AgentSettingsEscalation")
+  triages         TaskTriage[]     @relation("TriageBy")
+  triageVerdicts  TaskTriage[]     @relation("TriageVerdictBy")
+  agentRuns       AgentRun[]
   createdAt       DateTime         @default(now()) @db.Timestamptz(6)
   updatedAt       DateTime         @updatedAt @db.Timestamptz(6)
 
@@ -168,6 +184,8 @@ model Project {
   /// Ordered stages the project's work is split into. Optional — a project
   /// with no phases behaves exactly as it always did.
   phases      Phase[]
+  agentSettings ProjectAgentSettings?
+  agentRuns   AgentRun[]
   createdAt   DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime        @updatedAt @db.Timestamptz(6)
 }
@@ -281,6 +299,8 @@ model Task {
   attachments   Attachment[]
   tags          TaskTag[]
   notifications Notification[]
+  triage        TaskTriage?
+  agentRuns     AgentRun[]
   createdAt     DateTime       @default(now()) @db.Timestamptz(6)
   updatedAt     DateTime       @updatedAt @db.Timestamptz(6)
 
@@ -385,4 +405,177 @@ model TaskTag {
   tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
 
   @@unique([taskId, tagId], map: "TaskTag_taskId_tagId_key")
+}
+
+/* -------------------------------------------------------------------------- */
+/* Coding agent                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// How far a project lets its coding agent go. Each step only unlocks once the
+/// one before it has proven itself on real tickets.
+enum AgentMode {
+  /// Assigning a task to the agent does nothing.
+  OFF
+  /// Shadow mode: the agent triages and stops. A human does the work and
+  /// records whether they agreed with the triage.
+  TRIAGE_ONLY
+  /// Minor tasks get fixed and a PR opened; a human reviews and merges.
+  FIX
+  /// As FIX, and TaskFlow merges to the base branch when the merge policy passes.
+  AUTO_MERGE
+
+  @@map("agent_mode")
+}
+
+/// The project's production database engine, so the agent can stand up a
+/// throwaway copy of the same engine to test against. Never a real database.
+enum AgentDatabase {
+  NONE
+  POSTGRES
+  MYSQL
+  SQLITE
+  D1
+  MONGODB
+
+  @@map("agent_database")
+}
+
+enum TriageSize {
+  MINOR
+  MEDIUM
+  MAJOR
+  /// Not actionable as written — the agent asked the reporter a question.
+  NEEDS_INFO
+
+  @@map("triage_size")
+}
+
+enum TriageType {
+  BUG
+  DESIGN
+  FEATURE
+  QA
+  SECURITY
+  OTHER
+
+  @@map("triage_type")
+}
+
+/// A human's judgement of a triage, recorded in shadow mode. The share of
+/// AGREE is the accuracy figure that earns a project its next AgentMode.
+enum TriageVerdict {
+  AGREE
+  DISAGREE
+
+  @@map("triage_verdict")
+}
+
+enum AgentRunStatus {
+  /// Created and handed to the dispatcher (n8n or the worker directly).
+  QUEUED
+  /// The worker picked it up and started Claude Code.
+  RUNNING
+  /// Triage finished and the run stopped there (shadow mode).
+  TRIAGED
+  /// The agent fixed the task and opened a pull request.
+  PR_OPENED
+  /// The agent judged the task medium/major and handed it to a human.
+  ESCALATED
+  /// The agent asked the reporter a question and stopped.
+  NEEDS_INFO
+  /// Something broke — dispatch, clone, Claude Code itself.
+  FAILED
+  /// The Claude subscription hit its usage limit; retry after it resets.
+  LIMIT_REACHED
+  TIMED_OUT
+  CANCELLED
+
+  @@map("agent_run_status")
+}
+
+/// One project's coding-agent configuration. A project without a row has no
+/// agent. Holds no secrets: credentials live on the agent VM, never here.
+model ProjectAgentSettings {
+  id               String        @id @default(uuid()) @db.Uuid
+  projectId        String        @unique @db.Uuid
+  project          Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agentUserId      String        @db.Uuid
+  agentUser        User          @relation("AgentSettingsAgent", fields: [agentUserId], references: [id], onDelete: Cascade)
+  mode             AgentMode     @default(OFF)
+  /// e.g. https://github.com/org/repo
+  repoUrl          String
+  /// The branch the agent starts from and opens PRs against. Never production.
+  baseBranch       String        @default("dev")
+  installCommand   String?
+  buildCommand     String?
+  testCommand      String?
+  lintCommand      String?
+  database         AgentDatabase @default(NONE)
+  dbSetupCommand   String?
+  dbSeedCommand    String?
+  /// Globs the agent must not change. A diff touching one is never auto-merged.
+  blockedPaths     String[]      @default([])
+  /// Above this many changed lines a diff is never auto-merged.
+  maxDiffLines     Int           @default(200)
+  /// Who failed or escalated tasks go to. Null leaves them with the agent.
+  escalateToUserId String?       @db.Uuid
+  escalateTo       User?         @relation("AgentSettingsEscalation", fields: [escalateToUserId], references: [id], onDelete: SetNull)
+  /// Free-form project notes handed to the agent with every task.
+  instructions     String?
+  createdAt        DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime      @updatedAt @db.Timestamptz(6)
+
+  @@index([agentUserId], map: "ProjectAgentSettings_agentUserId_idx")
+}
+
+/// The current triage of a task. Re-triaging replaces it; the run history in
+/// AgentRun keeps what happened over time.
+model TaskTriage {
+  id          String         @id @default(uuid()) @db.Uuid
+  taskId      String         @unique @db.Uuid
+  task        Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  size        TriageSize
+  type        TriageType
+  /// 0..1, the agent's own confidence.
+  confidence  Float
+  reasoning   String
+  triagedById String?        @db.Uuid
+  triagedBy   User?          @relation("TriageBy", fields: [triagedById], references: [id], onDelete: SetNull)
+  verdict     TriageVerdict?
+  verdictNote String?
+  verdictById String?        @db.Uuid
+  verdictBy   User?          @relation("TriageVerdictBy", fields: [verdictById], references: [id], onDelete: SetNull)
+  verdictAt   DateTime?      @db.Timestamptz(6)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(6)
+}
+
+/// One attempt by the agent at one task, from dispatch to outcome. These rows
+/// are the metrics: time to triage, time to PR, solve rate, failure reasons.
+model AgentRun {
+  id            String         @id @default(uuid()) @db.Uuid
+  taskId        String         @db.Uuid
+  task          Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  projectId     String         @db.Uuid
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agentUserId   String         @db.Uuid
+  agentUser     User           @relation(fields: [agentUserId], references: [id], onDelete: Cascade)
+  /// The project's mode when the run was dispatched.
+  mode          AgentMode
+  status        AgentRunStatus @default(QUEUED)
+  branch        String?
+  prUrl         String?
+  summary       String?
+  error         String?
+  /// Reported by the worker from Claude Code's output, when available.
+  costUsd       Float?
+  queuedAt      DateTime       @default(now()) @db.Timestamptz(6)
+  startedAt     DateTime?      @db.Timestamptz(6)
+  finishedAt    DateTime?      @db.Timestamptz(6)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(6)
+
+  @@index([taskId], map: "AgentRun_taskId_idx")
+  @@index([agentUserId, status], map: "AgentRun_agentUserId_status_idx")
+  @@index([projectId, queuedAt], map: "AgentRun_projectId_queuedAt_idx")
 }
