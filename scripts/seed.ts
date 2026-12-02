@@ -1,16 +1,16 @@
 /**
  * Fills a TaskFlow database with a believable, entirely fictional workspace.
  *
- *   npm run seed              # add the demo data
+ *   npm run seed              # add the demo data (local D1 used by next dev)
  *   npm run seed -- --reset   # delete it first, then add it back
  *   npm run seed -- --force   # proceed even if the database has other members
+ *   npm run seed -- --remote  # target the deployed D1 database instead
  *
  * Why this needs the service-role key when the app does not: members are
- * normally created by Supabase Auth signing someone up, and the
- * `on_auth_user_created` trigger mirrors them into `taskflow."User"`. A script
- * has no browser to sign up with, so it asks the Auth admin API instead. That
- * key is read here and nowhere else — it must never reach the running app,
- * where it would bypass row level security entirely.
+ * normally created by Supabase Auth signing someone up, and the app creates
+ * their D1 row on first sign-in. A script has no browser to sign up with, so
+ * it asks the Auth admin API instead and writes the D1 rows itself. That key
+ * is read here and nowhere else — it must never reach the running app.
  *
  * Safety: refuses to touch a database containing members it did not create.
  * Losing a real workspace to a seed script is a bad afternoon.
@@ -18,7 +18,8 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { PrismaClient } from "../src/generated/prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaD1 } from "@prisma/adapter-d1";
+import { getPlatformProxy } from "wrangler";
 import {
   DEMO_PEOPLE,
   clearDemoContent,
@@ -27,6 +28,7 @@ import {
 
 const RESET = process.argv.includes("--reset");
 const FORCE = process.argv.includes("--force");
+const REMOTE = process.argv.includes("--remote");
 
 function required(name: string, hint: string): string {
   const value = process.env[name]?.trim();
@@ -37,7 +39,6 @@ function required(name: string, hint: string): string {
   return value;
 }
 
-const DATABASE_URL = required("DATABASE_URL", "See .env.example.");
 const SUPABASE_URL = required("NEXT_PUBLIC_SUPABASE_URL", "See .env.example.");
 const SERVICE_ROLE_KEY = required(
   "SUPABASE_SERVICE_ROLE_KEY",
@@ -47,14 +48,21 @@ const SERVICE_ROLE_KEY = required(
 
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD?.trim() || "taskflow-demo";
 
-const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: DATABASE_URL }, { schema: "taskflow" }),
-});
+// The same D1 binding the app uses, from wrangler.jsonc: the local copy
+// `next dev` reads, or with --remote the deployed database.
+type Platform = Awaited<ReturnType<typeof getPlatformProxy<{ DB: ConstructorParameters<typeof PrismaD1>[0] }>>>;
+let platform: Platform | undefined;
+let prisma: PrismaClient;
 const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
 
 async function main() {
+  platform = await getPlatformProxy<{ DB: ConstructorParameters<typeof PrismaD1>[0] }>({
+    remoteBindings: REMOTE,
+  });
+  prisma = new PrismaClient({ adapter: new PrismaD1(platform.env.DB) });
+
   const emails = DEMO_PEOPLE.map((p) => p.email);
   const total = await prisma.user.count();
   const mine = await prisma.user.count({ where: { email: { in: emails } } });
@@ -76,9 +84,8 @@ async function main() {
         select: { id: true },
       });
       if (!found) continue;
-      // Deleting the auth user cascades to taskflow."User".
-      const { error } = await supabase.auth.admin.deleteUser(found.id);
-      if (error) await prisma.user.delete({ where: { id: found.id } });
+      await supabase.auth.admin.deleteUser(found.id);
+      await prisma.user.delete({ where: { id: found.id } });
     }
   }
 
@@ -97,17 +104,18 @@ async function main() {
     ids.push(data.user.id);
   }
 
-  // The trigger makes whoever arrives first an active admin and everyone else
-  // PENDING. Approve the rest, or two of the three could not sign in.
+  // Supabase Auth and D1 are separate, so the D1 rows are written here, all
+  // approved so every demo member can sign in straight away.
   for (const [index, person] of DEMO_PEOPLE.entries()) {
-    await prisma.user.update({
-      where: { id: ids[index] },
+    await prisma.user.create({
       data: {
+        id: ids[index],
+        email: person.email,
         name: person.name,
         role: person.role,
         status: "ACTIVE",
         approvedAt: new Date(),
-        approvedById: ids[0],
+        approvedById: index === 0 ? null : ids[0],
       },
     });
   }
@@ -129,4 +137,4 @@ main()
     console.error("\nSeed failed:", error);
     process.exit(1);
   })
-  .finally(() => prisma.$disconnect());
+  .finally(() => platform?.dispose());

@@ -29,7 +29,6 @@ export async function GET(
 
   const task = await prisma.task.findUnique({
     where: { id },
-    relationLoadStrategy: "join",
     include: TASK_DETAIL_INCLUDE,
   });
 
@@ -162,7 +161,6 @@ export async function PATCH(
     const task = await prisma.task.update({
       where: { id },
       data,
-      relationLoadStrategy: "join",
       include: TASK_DETAIL_INCLUDE,
     });
 

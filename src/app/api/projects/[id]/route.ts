@@ -35,7 +35,6 @@ export async function GET(
   const [project, doneCount] = await Promise.all([
     prisma.project.findUnique({
       where: { id },
-      relationLoadStrategy: "join",
       select: PROJECT_LIST_SELECT,
     }),
     countDone(id),
@@ -83,7 +82,6 @@ export async function PATCH(
       prisma.project.update({
         where: { id },
         data,
-        relationLoadStrategy: "join",
         select: PROJECT_LIST_SELECT,
       }),
       countDone(id),

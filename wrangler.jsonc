@@ -16,13 +16,15 @@
 	"observability": {
 		"enabled": true
 	},
-	// Run next to the Supabase database (Tokyo, AWS ap-northeast-1), as Vercel
-	// did with regions: ["hnd1"]. Otherwise the Worker runs near each visitor
-	// (e.g. Singapore for India) and every query and auth check pays that
-	// round trip. Static assets still come from the nearest edge.
+	// Let Cloudflare run the Worker wherever its D1 calls are fastest (the
+	// database's primary is in APAC). Static assets still come from the nearest
+	// edge.
 	"placement": {
-		"region": "aws:ap-northeast-1"
+		"mode": "smart"
 	},
+	// Kept on so the app stays reachable at taskflow.malharlakdawala.workers.dev
+	// if the custom domain ever breaks (as it did with the Nov 2026 registrar hold).
+	"workers_dev": true,
 	// Workers Custom Domain: Cloudflare owns the DNS record and certificate for
 	// this hostname. It previously was a DNS-only CNAME to Vercel.
 	"routes": [
@@ -37,10 +39,14 @@
 			"30 2 * * *"
 		]
 	},
-	"hyperdrive": [
+	// All app data. Schema changes are SQL files in migrations/, applied with
+	// `npx wrangler d1 migrations apply taskflow --remote`.
+	"d1_databases": [
 		{
-			"binding": "HYPERDRIVE",
-			"id": "c45b383e1dfc471f93eb78d0db0b54c5"
+			"binding": "DB",
+			"database_name": "taskflow",
+			"database_id": "5c136d0f-e9eb-4c75-975f-eede37861aca",
+			"migrations_dir": "migrations"
 		}
 	]
 	// No `services` (WORKER_SELF_REFERENCE), `r2_buckets`, or `images` binding:

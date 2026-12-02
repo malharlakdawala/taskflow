@@ -171,13 +171,14 @@ async function resolveProject(
 ): Promise<string | null> {
   if (!name) return null;
 
-  const project = await prisma.project.findFirst({
-    where: {
-      name: { equals: name, mode: "insensitive" },
-      ...accessibleProjectsFilter(actor),
-    },
-    select: { id: true, name: true, archived: true },
-  });
+  // SQLite has no case-insensitive `equals`, and a workspace has few projects.
+  const wanted = name.toLowerCase();
+  const project = (
+    await prisma.project.findMany({
+      where: accessibleProjectsFilter(actor),
+      select: { id: true, name: true, archived: true },
+    })
+  ).find((p) => p.name.toLowerCase() === wanted);
 
   if (!project) throw new McpToolError(`No project called "${name}"`);
   if (forFiling && project.archived) {
@@ -197,10 +198,10 @@ async function resolvePhase(projectId: string | null, name: string): Promise<str
   if (projectId === null) {
     throw new McpToolError("A phase only exists inside a project — pass project too");
   }
-  const phase = await prisma.phase.findFirst({
-    where: { projectId, name: { equals: name, mode: "insensitive" } },
-    select: { id: true },
-  });
+  const wanted = name.toLowerCase();
+  const phase = (
+    await prisma.phase.findMany({ where: { projectId }, select: { id: true, name: true } })
+  ).find((p) => p.name.toLowerCase() === wanted);
   if (!phase) {
     throw new McpToolError(`No phase called "${name}" in that project — see list_phases`);
   }
@@ -385,7 +386,6 @@ const listTasks: McpTool = {
         ...accessibleTasksFilter(actor),
       },
       select: TASK_SUMMARY,
-      relationLoadStrategy: "join",
       orderBy: { createdAt: "desc" },
       take: input.limit ?? (phaseId !== undefined ? 100 : 20),
     });
@@ -405,7 +405,6 @@ const getTask: McpTool = {
 
     const task = await prisma.task.findUnique({
       where: { id: task_id },
-      relationLoadStrategy: "join",
       select: {
         ...TASK_SUMMARY,
         description: true,
@@ -767,7 +766,6 @@ const listProjects: McpTool = {
         archived: true,
         _count: { select: { tasks: true } },
       },
-      relationLoadStrategy: "join",
       orderBy: [{ archived: "asc" }, { name: "asc" }],
     });
 

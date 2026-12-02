@@ -1,16 +1,16 @@
-# Local dev vars for `next dev` / `npm run cf:preview` once wired through
+# Local dev vars for `next dev` / `npm run cf:preview`, read through
 # initOpenNextCloudflareForDev() (see next.config.ts). Copy to `.dev.vars` and
 # fill in real values — see .env.example for what each one does and how to
-# get it; this file only lists the production secret names from wrangler
-# so local dev and the deployed Worker read the same set of names.
+# get it. These are the production secret names on the Worker, so local dev
+# and the deployed app read the same set.
 #
-# DATABASE_URL here is read directly (src/lib/prisma.ts falls back to it when
-# there's no HYPERDRIVE binding), so local dev talks to Supabase directly
-# rather than through Hyperdrive — fine for the request volume of local dev.
+# The database isn't configured here: it's the D1 binding `DB` in
+# wrangler.jsonc, which `next dev` serves from a local SQLite copy. Create its
+# tables with `npx wrangler d1 migrations apply taskflow --local`, and fill it
+# with demo data with `npm run seed`.
 
 BREVO_API_KEY=
 CRON_SECRET=
-DATABASE_URL=
 EMAIL_FROM_ADDRESS=
 EMAIL_FROM_NAME=
 HEALTH_TOKEN=

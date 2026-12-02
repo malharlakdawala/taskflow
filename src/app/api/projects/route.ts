@@ -29,7 +29,6 @@ export async function GET() {
       // A project this member has no access to doesn't exist as far as the
       // picker, the filter or this screen are concerned.
       where: accessibleProjectsFilter(guard.user),
-      relationLoadStrategy: "join",
       select: PROJECT_LIST_SELECT,
       // Active projects first, then alphabetical: archived ones stay reachable
       // on this screen without pushing live work down the page.
@@ -87,7 +86,6 @@ export async function POST(request: Request) {
         // The creator needs to be able to use what they just made.
         members: { create: { userId: guard.user.id, role: "EDITOR" } },
       },
-      relationLoadStrategy: "join",
       select: PROJECT_LIST_SELECT,
     });
 

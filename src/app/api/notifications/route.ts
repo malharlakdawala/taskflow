@@ -39,7 +39,6 @@ export async function GET(request: Request) {
     prisma.notification.findMany({
       where,
       select: NOTIFICATION_SELECT,
-      relationLoadStrategy: "join",
       // id breaks ties so keyset pagination can't skip or repeat a row when
       // several notifications share a timestamp — which the fan-out on a
       // bulk edit guarantees will happen.

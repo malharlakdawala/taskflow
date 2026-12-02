@@ -31,9 +31,6 @@ export async function GET() {
       // as the board, list or calendar are concerned.
       ...accessibleTasksFilter(guard.user),
     },
-    // One JOIN rather than a query per relation — round-trips are the
-    // dominant cost against a geographically distant database.
-    relationLoadStrategy: "join",
     select: TASK_LIST_SELECT,
     orderBy: [{ order: "asc" }, { createdAt: "desc" }],
   });
@@ -101,7 +98,6 @@ export async function POST(request: Request) {
         createdById: guard.user.id,
         parentId: parentId ?? null,
       },
-      relationLoadStrategy: "join",
       include: TASK_DETAIL_INCLUDE,
     });
   } catch (error) {

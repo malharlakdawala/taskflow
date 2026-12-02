@@ -59,11 +59,9 @@ const nextConfig: NextConfig = {
     : undefined,
 };
 
-// Lets `next dev` resolve Cloudflare bindings (e.g. the HYPERDRIVE binding
-// src/lib/prisma.ts reads via getCloudflareContext()) against the values in
-// .dev.vars / wrangler.jsonc. Dev server only: it starts wrangler's local
-// proxy, which fails `next build` anywhere without a local Hyperdrive
-// connection string (CI, Vercel).
+// Lets `next dev` use the Cloudflare bindings in wrangler.jsonc — notably a
+// local D1 for the `DB` binding src/lib/prisma.ts reads — and the values in
+// .dev.vars. Dev server only: `next build` doesn't need the local proxy.
 export default function config(phase: string): NextConfig {
   if (phase === PHASE_DEVELOPMENT_SERVER) {
     initOpenNextCloudflareForDev();

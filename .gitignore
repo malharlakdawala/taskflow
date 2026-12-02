@@ -68,3 +68,4 @@ skills-lock.json
 
 # Supabase CLI scratch state
 supabase/.temp/
+/prisma/dev.db*

@@ -38,10 +38,9 @@ import { cn } from "@/lib/utils";
 /**
  * Settings → MCP.
  *
- * Members connect their own terminal to TaskFlow here. The alternative — the
- * stdio server in mcp-server/ — needs DATABASE_URL, which reaches every table
- * in the project including another application's. Handing that to everyone to
- * save building this would be trading the whole database for an afternoon.
+ * Members connect their own terminal to TaskFlow here. Clients that only speak
+ * stdio can use mcp-server/, which is a thin bridge to this same endpoint and
+ * takes the same token.
  *
  * A token authorises the hosted endpoint to act as one member, and nothing
  * more: the same permissions, validation and notifications as the web app.

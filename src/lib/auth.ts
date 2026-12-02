@@ -28,10 +28,20 @@ export const pendingApproval = () =>
  * same security guarantee, no network call.
  */
 export async function getSessionUserId(): Promise<string | null> {
+  return (await getSessionClaims())?.sub ?? null;
+}
+
+type SessionClaims = {
+  sub: string;
+  email?: string;
+  user_metadata?: { name?: string; full_name?: string; avatar_url?: string };
+};
+
+async function getSessionClaims(): Promise<SessionClaims | null> {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getClaims();
   if (error || !data?.claims?.sub) return null;
-  return data.claims.sub;
+  return data.claims as SessionClaims;
 }
 
 /** Full user object from the Auth server. Only needed where profile metadata matters. */
@@ -55,32 +65,60 @@ export type AppUser = {
   emailOnDueSoon: boolean;
 };
 
+const APP_USER_SELECT = {
+  id: true,
+  email: true,
+  name: true,
+  avatarUrl: true,
+  role: true,
+  status: true,
+  emailOnAssigned: true,
+  emailOnComment: true,
+  emailOnDueSoon: true,
+} as const;
+
 /**
- * Loads the application user for the current session.
+ * Loads the application user for the current session, creating it on first
+ * sign-in.
  *
- * This used to upsert on every request as a safety net, which cost a full
- * database round-trip (~140ms to the Tokyo region) on every single API call.
- * The on_auth_user_created trigger already guarantees the row exists, so a
- * plain indexed lookup is enough — and it is the same query the caller needs
- * anyway to check role and approval status.
+ * Supabase Auth and the D1 database are separate, so the old
+ * on_auth_user_created trigger can't create this row any more. The rules it
+ * applied live here instead: the very first user is an active admin, everyone
+ * after starts PENDING; an email or name changed in Supabase is copied over.
  */
 export async function getAppUser(): Promise<AppUser | null> {
-  const userId = await getSessionUserId();
-  if (!userId) return null;
+  const claims = await getSessionClaims();
+  if (!claims) return null;
 
-  return prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      avatarUrl: true,
-      role: true,
-      status: true,
-      emailOnAssigned: true,
-      emailOnComment: true,
-      emailOnDueSoon: true,
+  const existing = await prisma.user.findUnique({ where: { id: claims.sub }, select: APP_USER_SELECT });
+  const email = claims.email?.toLowerCase();
+  const name = (claims.user_metadata?.name ?? claims.user_metadata?.full_name ?? "").trim() || null;
+  const avatarUrl = claims.user_metadata?.avatar_url ?? null;
+
+  if (existing) {
+    if (!email || email === existing.email) return existing;
+    return prisma.user.update({
+      where: { id: claims.sub },
+      data: { email, name: name ?? existing.name, avatarUrl: avatarUrl ?? existing.avatarUrl },
+      select: APP_USER_SELECT,
+    });
+  }
+
+  if (!email) return null;
+  const isFirst = (await prisma.user.count()) === 0;
+  return prisma.user.upsert({
+    where: { id: claims.sub },
+    update: {},
+    create: {
+      id: claims.sub,
+      email,
+      name,
+      avatarUrl,
+      role: isFirst ? "ADMIN" : "MEMBER",
+      status: isFirst ? "ACTIVE" : "PENDING",
+      approvedAt: isFirst ? new Date() : null,
     },
+    select: APP_USER_SELECT,
   });
 }
 

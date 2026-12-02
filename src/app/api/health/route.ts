@@ -4,11 +4,10 @@ import { prisma } from "@/lib/prisma";
 /**
  * Deep health check for the external monitor (auto_test_and_error).
  *
- * Runs a real query against the database and pings Supabase Auth, so a changed
- * DATABASE_URL password or a broken Supabase key is reported here (503) before
- * a user hits it. Gated by HEALTH_TOKEN (x-health-token header) so the public
- * cannot use it to open database connections; with no token configured it
- * answers 404.
+ * Runs a real query against D1 and pings Supabase Auth, so a missing D1
+ * binding or a broken Supabase key is reported here (503) before a user hits
+ * it. Gated by HEALTH_TOKEN (x-health-token header); with no token configured
+ * it answers 404.
  */
 export const dynamic = "force-dynamic";
 

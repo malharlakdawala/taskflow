@@ -10,6 +10,18 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
 
 ## [Unreleased]
 
+### Changed
+
+- **The database moved from Supabase Postgres to Cloudflare D1.** All data was
+  copied and verified value-for-value. Supabase still handles sign-in and
+  attachment storage, so accounts and passwords are unchanged. The TaskFlow
+  user record is now created by the app on first sign-in (replacing the
+  Supabase trigger), with the same rule: the first user ever is an active
+  admin, everyone after starts pending. Vercel is no longer a deploy target,
+  since D1 is only reachable from Workers.
+- **`mcp-server/` is now a stdio bridge to the hosted MCP endpoint**, authorised
+  by a personal access token instead of a database connection string.
+
 ### Added
 
 - **Cloudflare Workers deployment**, alongside Vercel, via `@opennextjs/cloudflare` — see README's "Deploying to Cloudflare Workers". Driven by Vercel's Hobby plan disabling the project (CPU cap). The Worker uses a separate `runtime = "cloudflare"` Prisma client and a webpack build so the query compiler ships as a precompiled WASM module; see the README for why.

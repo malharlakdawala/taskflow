@@ -478,37 +478,32 @@ The task appears in the web app on the next refresh.
 
 ## Deploying to Cloudflare Workers
 
-TaskFlow also builds for Cloudflare Workers via [`@opennextjs/cloudflare`](https://opennext.js.org/cloudflare), served at `https://taskflow.coldocean.io` (a Workers Custom Domain declared in `wrangler.jsonc`; the `workers.dev` URL is off).
+TaskFlow runs on Cloudflare Workers via [`@opennextjs/cloudflare`](https://opennext.js.org/cloudflare), served at `https://taskflow.coldocean.io` (a Workers Custom Domain declared in `wrangler.jsonc`) and, as a fallback, `taskflow.malharlakdawala.workers.dev`. Its data lives in **Cloudflare D1** (the `DB` binding); Supabase still provides sign-in and attachment storage.
 
-1. `npm run cf:build` — builds with Next.js, then bundles for Workers. On Windows this needs [Developer Mode](https://learn.microsoft.com/windows/apps/get-started/enable-your-device-for-development) enabled (symlink creation requires it); without it the build fails with `EPERM: operation not permitted, symlink`.
-2. Create the database connection: `npx wrangler hyperdrive create taskflow-db --connection-string="<DATABASE_URL>" --binding HYPERDRIVE --update-config` — Hyperdrive keeps a warm connection pool to Supabase so the Worker doesn't pay a fresh TCP+TLS handshake (Tokyo, ~140ms) on every request. `src/lib/prisma.ts` builds a fresh Prisma client per request (never cached on `globalThis`) sourced from this binding, since Workers can't reuse I/O from a previous request's execution context.
-3. Upload secrets: `npx wrangler secret bulk <file>` with a `.env`-format file of the 14 variables listed in `.dev.vars.example`.
-4. `npx wrangler deploy`.
+1. Create the database once: `npx wrangler d1 create taskflow --location apac`, and put its id in `d1_databases` in `wrangler.jsonc`.
+2. Create or update its tables: `npx wrangler d1 migrations apply taskflow --remote` (the SQL files in `migrations/`).
+3. Upload secrets: `npx wrangler secret bulk <file>` with the variables listed in `.dev.vars.example`.
+4. `npm run cf:deploy`. On Windows this needs [Developer Mode](https://learn.microsoft.com/windows/apps/get-started/enable-your-device-for-development) enabled (symlink creation requires it); without it the build fails with `EPERM: operation not permitted, symlink`.
+
+**Changing the schema.** Edit `prisma/schema.prisma`, then write the next migration from the difference, apply it, and regenerate the client:
+
+```bash
+npx prisma migrate diff --from-migrations migrations --to-schema prisma/schema.prisma --script -o migrations/000N_name.sql
+npx wrangler d1 migrations apply taskflow --remote
+npx prisma generate
+```
 
 The Cron Trigger (`wrangler.jsonc`, replacing `vercel.json`'s cron) is handled by `custom-worker.ts`, which wraps the generated worker to add the `scheduled()` export Cloudflare needs, calling `/api/cron/due-soon` in-process with the real `CRON_SECRET`.
 
-**How Prisma runs on Workers.** Workers refuse to compile WebAssembly at request time, which is what the default Prisma client does with its query compiler. So the Worker uses a second generated client (`clientCloudflare` in `prisma/schema.prisma`, `runtime = "cloudflare"`, output `src/generated/prisma-cloudflare`) that imports the compiler as a static `.wasm?module` import that wrangler ships precompiled. `cf:build` wires that up:
+**How Prisma runs on Workers.** Prisma talks to D1 through `@prisma/adapter-d1` (`src/lib/prisma.ts`). Workers refuse to compile WebAssembly at request time, which is what the default Prisma client does with its query compiler. So the Worker uses a second generated client (`clientCloudflare` in `prisma/schema.prisma`, `runtime = "cloudflare"`, output `src/generated/prisma-cloudflare`) that imports the compiler as a static `.wasm?module` import that wrangler ships precompiled. `cf:build` wires that up:
 
 - `cf:next-build` sets `TASKFLOW_BUILD_TARGET=cloudflare`, which makes `next.config.ts` swap `@/generated/prisma/client` for the Cloudflare client, keep the `.wasm?module` import external for wrangler, and emit `output: "standalone"` (OpenNext's middleware step copies into it).
 - It builds with **webpack**, not Turbopack: Turbopack hangs indefinitely compiling the Cloudflare client's WASM import.
 - `opennextjs-cloudflare build --skipNextBuild` then bundles that output.
 
-The Vercel build and `next dev` never set `TASKFLOW_BUILD_TARGET`, so they keep Turbopack and the default client.
+`next dev` never sets `TASKFLOW_BUILD_TARGET`, so it keeps Turbopack and the default client, with a local D1 served by `initOpenNextCloudflareForDev()`.
 
-`vercel.json` stays in the repo as long as Vercel remains a deploy target.
-
-## Deploying to Vercel
-
-1. Import the repository in Vercel.
-2. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and
-   `DATABASE_URL` as environment variables.
-3. Deploy. `prisma generate` runs automatically via `postinstall`.
-
-Use the **Transaction pooler** connection string (port 6543) — the direct
-connection will exhaust Postgres connections on serverless.
-
-After the first deploy, add your Vercel URL to Supabase → Authentication → URL
-Configuration → Redirect URLs so email confirmation links resolve correctly.
+**Vercel is no longer a deploy target.** D1 is reachable only from Workers, so a Vercel deployment would have no database.
 
 ## Project Structure
 
