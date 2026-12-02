@@ -59,6 +59,8 @@ const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
 
 async function main() {
   platform = await getPlatformProxy<{ DB: ConstructorParameters<typeof PrismaD1>[0] }>({
+    // WRANGLER_CONFIG picks another config's database, e.g. a demo instance's.
+    configPath: process.env.WRANGLER_CONFIG,
     remoteBindings: REMOTE,
   });
   prisma = new PrismaClient({ adapter: new PrismaD1(platform.env.DB) });

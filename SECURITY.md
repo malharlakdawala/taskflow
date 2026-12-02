@@ -33,24 +33,29 @@ here:
   it is rendered with `dangerouslySetInnerHTML`.
 - Using an MCP personal access token to do more than its owner can, or to reach
   anything outside TaskFlow.
-- Leaking `DATABASE_URL`, a Supabase key, `CRON_SECRET`, or a token's plaintext
-  through a response, a log, or a client bundle.
+- Leaking a Supabase key, `CRON_SECRET`, `VAULT_ENCRYPTION_KEY`, or a token's
+  plaintext through a response, a log, or a client bundle.
 
-Out of scope: findings that depend on an attacker already having your database
-credentials or an admin account, misconfiguration of your own deployment, and
-vulnerabilities in Next.js, Supabase or Prisma themselves — report those
-upstream.
+Out of scope: findings that depend on an attacker already having access to
+your Cloudflare account or an admin account, misconfiguration of your own
+deployment, and vulnerabilities in Next.js, Cloudflare, Supabase or Prisma
+themselves — report those upstream.
 
 ## Notes for anyone deploying this
 
-- **`mcp-server/` needs `DATABASE_URL`**, which reaches every table in the
-  Postgres instance. Do not hand it to team members. Point them at the hosted
-  `/api/mcp` endpoint and personal tokens instead — that is what it is for.
+- **The database has no network address.** TaskFlow's data is in Cloudflare
+  D1, reachable only through the Worker's `DB` binding. Whoever can deploy to
+  or administer your Cloudflare account can read it, so treat that access as
+  database access.
+- **`mcp-server/` holds a personal access token, not database credentials.** It
+  forwards to the hosted `/api/mcp` endpoint and can do exactly what that
+  token's owner can.
 - **Set `CRON_SECRET`.** Without it `/api/cron/due-soon` refuses every request,
   which is the safe failure. With a weak one, it becomes a button anybody can
   press to email your whole workspace.
-- **Row level security is a backstop, not the gate.** The app enforces
-  permissions in code; the policies in `supabase/migrations/` are there so a
-  bug in that code doesn't become a data breach. Don't disable them.
-- **Do not add the Supabase service-role key.** Nothing here needs it, and
-  adding it would put a key that bypasses RLS into the deployment.
+- **The app is the only gate.** D1 has no row level security, so every
+  permission is enforced in code — `src/lib/auth.ts` and
+  `src/lib/project-access.ts`. A route that skips those checks exposes data;
+  new routes must call them.
+- **Do not add the Supabase service-role key.** Nothing at runtime needs it,
+  and it grants full control of your Supabase Auth users and storage.
