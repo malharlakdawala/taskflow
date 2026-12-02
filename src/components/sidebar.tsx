@@ -36,7 +36,7 @@ const navigation = [
 
 export function Sidebar({ user }: { user: SessionUser }) {
   const pathname = usePathname();
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
   const { projects } = useProjects();
 
   // Archived projects leave the sidebar — that is what archiving is for.
@@ -177,14 +177,17 @@ export function Sidebar({ user }: { user: SessionUser }) {
           variant="ghost"
           size="sm"
           className="w-full justify-start gap-3 text-muted-foreground hover:text-foreground"
-          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
         >
-          {theme === "dark" ? (
-            <Sun className="h-[18px] w-[18px]" />
-          ) : (
-            <Moon className="h-[18px] w-[18px]" />
-          )}
-          {theme === "dark" ? "Light mode" : "Dark mode"}
+          {/* Both variants are rendered and CSS picks one. The server can't know
+              the theme (it lives in localStorage), so choosing in JS made the
+              server and client HTML differ on every full load in dark mode —
+              React hydration error #418. next-themes sets the class on <html>
+              before first paint, so this is also right without a flash. */}
+          <Sun className="hidden h-[18px] w-[18px] dark:block" />
+          <Moon className="h-[18px] w-[18px] dark:hidden" />
+          <span className="hidden dark:inline">Light mode</span>
+          <span className="dark:hidden">Dark mode</span>
         </Button>
 
         <form action={signOut}>
