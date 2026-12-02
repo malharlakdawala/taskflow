@@ -9,7 +9,8 @@
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-blue.svg"></a>
   <a href="https://github.com/malharlakdawala/taskflow/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/malharlakdawala/taskflow/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-black">
-  <img alt="Supabase" src="https://img.shields.io/badge/Supabase-Postgres-3ecf8e">
+  <img alt="Cloudflare D1" src="https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-f38020">
+  <img alt="Supabase Auth" src="https://img.shields.io/badge/Supabase-Auth%20%2B%20Storage-3ecf8e">
 </p>
 
 ---
@@ -24,8 +25,8 @@ attachments, assignees, due dates. In-app notifications and email digests. And
 an MCP endpoint that runs as you, with the same permissions and the same
 notifications as the web app.**
 
-Deploy it on Vercel's free tier against a free Supabase project and it costs
-nothing to run for a team.
+Deploy it on Cloudflare Workers with a D1 database, plus a free Supabase project
+for sign-in and file storage, and it costs nothing to run for a team.
 
 ## See it working
 
@@ -62,8 +63,10 @@ for any picture in a description, comment or attachment.
 
 - **Frontend:** Next.js 16 (App Router) + TypeScript + Tailwind CSS v4
 - **UI Components:** shadcn/ui on Base UI
-- **Database:** Supabase (PostgreSQL + Auth + Storage)
-- **ORM:** Prisma 7 (driver adapter, `@prisma/adapter-pg`)
+- **Hosting:** Cloudflare Workers via `@opennextjs/cloudflare`
+- **Database:** Cloudflare D1 (SQLite)
+- **Auth & file storage:** Supabase (Auth + Storage)
+- **ORM:** Prisma 7 (driver adapter, `@prisma/adapter-d1`)
 - **Rich Text:** Tiptap
 - **Drag & Drop:** @hello-pangea/dnd
 - **Terminal Integration:** Custom MCP server
@@ -111,7 +114,7 @@ for any picture in a description, comment or attachment.
   Settings → Notifications lets each member turn the emailed copy of
   assignments, comments or due-date reminders off individually — the in-app
   feed always gets one regardless
-- **File Attachments** — Uploads to Supabase Storage, recorded against the task
+- **File Attachments** — Uploads to Supabase Storage, recorded against the task in D1
 - **Admin Settings** — Approve or decline new sign-ups, manage roles
 - **Dark Mode**
 - **MCP** — Every member can connect their own terminal from Settings → MCP:
@@ -121,8 +124,9 @@ for any picture in a description, comment or attachment.
 
 ## Quick start
 
-Two ways in. **Take the first one** unless you already know you want a hosted
-database — it needs no accounts and no signup.
+TaskFlow keeps its data in **Cloudflare D1** and uses **Supabase** only for
+sign-in and file attachments. Two ways in. **Take the first one** unless you
+already know you want hosted services — it needs no accounts and no signup.
 
 ### Run it locally (no accounts, ~2 minutes)
 
@@ -132,57 +136,55 @@ Requires **Node.js 24**, **Docker** running, and the
 ```bash
 git clone https://github.com/malharlakdawala/taskflow.git && cd taskflow
 npm install
-supabase start          # local Postgres + Auth + Storage, applies migrations
+supabase start          # local Supabase Auth + Storage
+npx wrangler d1 migrations apply taskflow --local   # local D1 tables
 cp .env.example .env.local
 ```
 
 `supabase start` prints an API URL, a publishable/anon key and a service_role
-key. Put the first two in `.env.local`, set
-
-```
-DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
-```
-
-then load it with a workspace to look at and start the app:
+key. Put the first two in `.env.local`, then load a workspace to look at and
+start the app:
 
 ```bash
 SUPABASE_SERVICE_ROLE_KEY=<the service_role key> npm run seed
 npm run dev
 ```
 
-Sign in as **ada@example.com / taskflow-demo** — an admin in a fictional
-workspace of 20 tasks, comments and notifications. `npm run seed -- --reset`
-puts it back whenever you've made a mess.
+`next dev` serves the D1 database from a local SQLite copy, so nothing here
+touches a real one. Sign in as **ada@example.com / taskflow-demo** — an admin in
+a fictional workspace of 20 tasks, comments and notifications.
+`npm run seed -- --reset` puts it back whenever you've made a mess.
 
 > `npm run seed` is the only thing that ever wants the service-role key, and it
-> only wants it to create the demo accounts. Never put that key in `.env.local`
-> permanently or in a deployment — it bypasses row level security.
+> only wants it to create the demo accounts in Supabase Auth. Never put that key
+> in `.env.local` permanently or in a deployment.
 
-### Or point it at a hosted Supabase project
+### Or run it on your own Cloudflare and Supabase accounts
 
-For anything you intend to keep. Needs a **Supabase project** — the free tier
-is plenty.
+For anything you intend to keep. Needs a **Cloudflare account** (Workers + D1)
+and a **Supabase project** — the free tiers of both are plenty.
 
-#### 1. Create a Supabase project
+#### 1. Create the Supabase project (sign-in and attachments)
 
 At [supabase.com/dashboard](https://supabase.com/dashboard) → **New project**.
-Note the database password; you'll need it in step 3.
+Then create the attachments storage bucket by running
+`supabase/migrations/20260727092452_taskflow_attachments_bucket.sql` in the SQL
+Editor. TaskFlow's data doesn't live in Supabase, so none of the other files in
+`supabase/migrations/` are needed — they're the history of the schema from
+before the move to D1.
 
-#### 2. Create the schema
-
-Every table, trigger, RLS policy and the storage bucket is defined in
-`supabase/migrations/`. Apply them **in filename order** — later ones amend
-earlier ones, so order matters.
-
-With the [Supabase CLI](https://supabase.com/docs/guides/local-development):
+#### 2. Create the D1 database
 
 ```bash
-supabase link --project-ref <your-project-ref>
-supabase db push
+npx wrangler d1 create taskflow --location apac   # or the region nearest your team
 ```
 
-Or without it: open the SQL Editor in the dashboard and paste each file from
-`supabase/migrations/` in order, oldest first.
+Put the printed `database_id` in `d1_databases` in `wrangler.jsonc`, then
+create the tables:
+
+```bash
+npx wrangler d1 migrations apply taskflow --remote
+```
 
 #### 3. Configure the environment
 
@@ -192,26 +194,23 @@ cp .env.example .env.local
 
 | Variable | Where to find it | Required |
 |---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Project Settings → API | yes |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Project Settings → API (publishable key) | yes |
-| `DATABASE_URL` | Connect → ORMs → Prisma (Transaction pooler, **port 6543**) | yes |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API | yes |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API (publishable key) | yes |
 | `BREVO_API_KEY`, `EMAIL_FROM_ADDRESS` | [Brevo](https://app.brevo.com) — free tier, 300/day | no |
 | `CRON_SECRET` | `openssl rand -hex 32` | for the daily digest |
+| `VAULT_ENCRYPTION_KEY` | `openssl rand -base64 32` | for the Vault |
 
-Two things people get wrong here:
-
-- **Don't append `?schema=taskflow` to `DATABASE_URL`.** The schema is selected
-  by the driver adapter in `src/lib/prisma.ts`.
-- **No service-role key.** Nothing needs one, and adding it would put a key
-  that bypasses row level security into your deployment.
+There's no database connection string: the app reaches D1 through the `DB`
+binding in `wrangler.jsonc`. And there's **no service-role key** — nothing in
+the running app needs one.
 
 Leave the email variables unset and the app simply sends no mail — everything
 else works, and notifications still appear in-app.
 
-#### 4. Run it
+#### 4. Run it locally against these accounts
 
 ```bash
-npm install     # also runs `prisma generate`
+npx wrangler d1 migrations apply taskflow --local
 npm run dev
 ```
 
@@ -224,11 +223,9 @@ To start with the demo workspace instead of an empty one, run `npm run seed`
 
 ### Deploy
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fmalharlakdawala%2Ftaskflow&env=NEXT_PUBLIC_SUPABASE_URL,NEXT_PUBLIC_SUPABASE_ANON_KEY,DATABASE_URL&envDescription=Supabase%20project%20URL%2C%20publishable%20key%2C%20and%20the%20transaction-pooler%20connection%20string)
-
-Then add your deployment URL to Supabase → Authentication → URL Configuration →
-Redirect URLs, or email confirmation links won't resolve. See
-[Deploying to Vercel](#deploying-to-vercel) for the rest.
+See [Deploying to Cloudflare Workers](#deploying-to-cloudflare-workers). After
+the first deploy, add your app's URL to Supabase → Authentication → URL
+Configuration → Redirect URLs, or email confirmation links won't resolve.
 
 ## Updating
 
@@ -246,39 +243,42 @@ git merge upstream/main          # or: rebase, or GitHub's "Sync fork" button
 npm install                      # dependencies may have moved
 ```
 
-Then — and this is the step people miss — **apply any new migrations**:
+Then — and this is the step people miss — **apply any new migrations** to D1:
 
 ```bash
-supabase db push                 # or paste the new files from supabase/migrations/
+npx wrangler d1 migrations apply taskflow --remote
 ```
 
 New code against an old schema doesn't fail gracefully; it throws Prisma errors
 that look like the app is broken. [CHANGELOG.md](CHANGELOG.md) lists the
-migrations each release needs, so check it before deploying.
+migrations each release needs, so check it before deploying. Wrangler keeps
+track of which files in `migrations/` it has applied, so the command is safe to
+re-run.
 
-If you deployed to Vercel from your fork, pushing to your `main` redeploys
-automatically. The database is never touched by a deploy — that part is always
-yours to run.
+Then redeploy with `npm run cf:deploy`. The database is never touched by a
+deploy — migrating it is always yours to run.
 
 ## Architecture Notes
 
 Two things are non-obvious and worth knowing before you change anything:
 
-**Tables live in the `taskflow` schema, not `public`.** Namespacing means you
-can point TaskFlow at a Supabase project you're already using for something
-else without the two colliding. The schema is selected at runtime by the driver
-adapter in `src/lib/prisma.ts` — do **not** append `?schema=` to
-`DATABASE_URL`.
+**Data lives in Cloudflare D1; sign-in lives in Supabase.** The two are
+separate systems: D1 holds every TaskFlow table, and Supabase Auth only says who
+the signed-in person is. `src/lib/prisma.ts` reaches D1 through the Worker's
+`DB` binding, so there is no database connection string anywhere.
 
-**`taskflow."User"` mirrors `auth.users` and shares its uuid.** An
-`on_auth_user_created` trigger inserts the application row whenever someone
-signs up, so `auth.uid()` can be used directly as a foreign key — which is why
-`getAppUser()` in `src/lib/auth.ts` is a plain indexed lookup rather than an
-upsert.
+**`User` rows share their id with the Supabase auth user.** Because Supabase
+can't write into D1, the app creates the `User` row itself: `getAppUser()` in
+`src/lib/auth.ts` creates it the first time a signed-in person makes a request,
+using the same rule the old database trigger did — the very first account is an
+active admin, everyone after starts pending. It also copies over an email or
+name changed in Supabase.
 
-DDL is owned by Supabase migrations rather than `prisma migrate`.
-`prisma/schema.prisma` describes the existing tables so Prisma can query them;
-if you change it, apply a matching SQL migration in Supabase.
+DDL is owned by the SQL files in `migrations/`, applied with
+`wrangler d1 migrations apply` rather than `prisma migrate`.
+`prisma/schema.prisma` describes the tables so Prisma can query them; see
+[Changing the schema](#deploying-to-cloudflare-workers) for writing the next
+migration from an edit to it.
 
 **Notifications fan out on write, and pick their channel per event.**
 `src/lib/notifications/dispatch.ts` is the single place that decides who hears
@@ -319,34 +319,32 @@ is public.
 
 ## Performance Notes
 
-This was built against a database in `ap-northeast-1` (Tokyo), where each
-round-trip from elsewhere is expensive enough to dominate page load. Three
-things keep request counts down — undo them at your peril:
+A few things keep requests fast — undo them at your peril:
 
+- **The Worker runs next to its database.** `wrangler.jsonc` sets Smart
+  Placement, so Cloudflare runs the Worker where its D1 calls are quickest;
+  create the D1 database (`--location`) in the region nearest your team. Prisma
+  can't join relations in one query on SQLite, so each relation is its own
+  query — cheap when the database is in the same region, slow if it isn't.
 - **`getClaims()`, not `getUser()`** (`src/lib/auth.ts`, `src/lib/supabase/session.ts`).
   Tokens are ES256 with a published JWKS, so the signature is verified locally.
-  `getUser()` calls the Auth server, which measured 150–500ms *per request*, and
-  it ran twice per request (proxy + route).
-- **`relationLoadStrategy: "join"`** on task queries. Prisma otherwise issues one
-  query per relation, turning a board load into ~6 sequential round-trips.
+  `getUser()` calls the Supabase Auth server on every request, which measured
+  150–500ms each time.
 - **List endpoints return counts, not arrays.** `TASK_LIST_SELECT` omits comments
   and attachments; only the detail view loads them.
-
-`vercel.json` pins functions to `hnd1` (Tokyo) so the server sits beside the
-database. **Change this to match your own Supabase region** — leaving it will
-put every request on the wrong side of the planet. Vercel's region list is in
-their [regions docs](https://vercel.com/docs/edge-network/regions).
+- **Static files are cached for a year.** `public/_headers` marks everything
+  under `/_next/static/` immutable (those filenames contain a content hash), so
+  browsers don't re-check them on every page.
 
 ## Security Model
 
-- All application tables have RLS enabled; `anon` has no grants at all, and the
-  `taskflow` schema is not exposed to the Data API.
-- RLS mirrors the approval and project-membership model: `taskflow.is_active_member()`
-  gates task data, `taskflow.is_admin()` gates member management, and `Task`
-  additionally checks `ProjectMember` for a task filed into a project. In
-  practice the Next.js routes (`src/lib/project-access.ts`) are what actually
-  enforce this, since Prisma connects with a fixed database role rather than a
-  per-request one — RLS is the backstop for any other access path.
+- **The database has no network address.** D1 is reachable only through the
+  Worker's `DB` binding — there's no connection string or public API to leak,
+  and the Supabase keys the app holds can't read TaskFlow's data at all.
+- **The app enforces every rule.** D1 has no row level security, so the Next.js
+  routes are the only gate: approval and admin checks in `src/lib/auth.ts`, and
+  per-project VIEWER/EDITOR checks in `src/lib/project-access.ts`, applied by
+  every route that touches a task or a project.
 - Attachment URLs are public and unguessable (uuid-prefixed), but the bucket
   cannot be listed — there is no SELECT policy on `storage.objects`, so nobody
   can enumerate uploads. Writes are confined to the uploader's own `<uid>/` prefix.
@@ -395,7 +393,9 @@ exactly as one assigned from the board does. Only a SHA-256 hash of the token
 is stored; the plaintext is shown once, at creation, and revoking is immediate.
 
 Tools: `list_tasks`, `get_task`, `create_task`, `update_task`, `move_task`,
-`delete_task`, `add_comment`, `list_members`.
+`delete_task`, `add_comment`, `list_members`, `list_projects`,
+`create_project`, `list_phases`, `create_phase`, `update_phase`,
+`delete_phase`.
 
 The transport is Streamable HTTP in JSON mode — one JSON-RPC request per POST,
 no SSE stream and no session id, because every call is a single database
@@ -404,39 +404,25 @@ round-trip. It is implemented directly rather than through the SDK's
 `IncomingMessage`/`ServerResponse` while a route handler is handed a Web
 `Request`.
 
-### Local stdio server (`mcp-server/`) — for whoever owns the database
+### Local stdio server (`mcp-server/`) — for clients that only speak stdio
 
-`mcp-server/` connects **directly to Postgres**, because the `taskflow` schema
-is intentionally not reachable with the public anon key.
-
-> **Running it requires `DATABASE_URL`, which reaches every table in the
-> project — including the other application's tables in `public`.** Do not hand
-> it to team members; point them at the hosted endpoint instead.
+`mcp-server/` is a thin bridge: it runs on your machine over stdio and forwards
+every call to the hosted endpoint above, using the same personal token. Its
+tools are whatever the hosted endpoint offers, so the two never drift apart, and
+calls run as you with the same permissions and notifications. Use the hosted
+endpoint directly if your client supports HTTP.
 
 ### Setup
 
 ```bash
 cd mcp-server
-cp .env.example .env     # DATABASE_URL + TASKFLOW_USER_EMAIL
+cp .env.example .env     # TASKFLOW_TOKEN (Settings → MCP), optional TASKFLOW_URL
 npm install
 npm run build
 ```
 
-`TASKFLOW_USER_EMAIL` decides which account the server acts as when creating
-tasks and comments. It must be an account that has already signed up in the web
-app; if unset, the earliest registered user is used.
-
-### Available Tools
-
-| Tool | Description |
-|------|-------------|
-| `create_task` | Create a task with title, description, status, priority, due date, assignee |
-| `list_tasks` | List tasks with optional status/priority filters |
-| `get_task` | Full details of one task, including comments and attachments |
-| `update_task` | Update title, description, status, priority or due date |
-| `delete_task` | Delete a task by ID |
-| `add_comment` | Add a comment to a task |
-| `list_users` | List users available for assignment |
+`TASKFLOW_URL` defaults to `https://taskflow.coldocean.io`; set it to point the
+bridge at your own deployment.
 
 ### Connect to Your CLI
 
@@ -488,10 +474,16 @@ TaskFlow runs on Cloudflare Workers via [`@opennextjs/cloudflare`](https://openn
 **Changing the schema.** Edit `prisma/schema.prisma`, then write the next migration from the difference, apply it, and regenerate the client:
 
 ```bash
-npx prisma migrate diff --from-migrations migrations --to-schema prisma/schema.prisma --script -o migrations/000N_name.sql
+git show HEAD:prisma/schema.prisma > schema.prev.prisma   # the schema before your edit
+npx prisma migrate diff --from-schema schema.prev.prisma --to-schema prisma/schema.prisma --script -o migrations/000N_name.sql
+rm schema.prev.prisma
+npx wrangler d1 migrations apply taskflow --local    # try it locally first
 npx wrangler d1 migrations apply taskflow --remote
 npx prisma generate
 ```
+
+Prisma's `--from-migrations` can't be used here: it expects Prisma Migrate's
+folder layout, while D1 migrations are flat SQL files.
 
 The Cron Trigger (`wrangler.jsonc`, replacing `vercel.json`'s cron) is handled by `custom-worker.ts`, which wraps the generated worker to add the `scheduled()` export Cloudflare needs, calling `/api/cron/due-soon` in-process with the real `CRON_SECRET`.
 
@@ -508,7 +500,13 @@ The Cron Trigger (`wrangler.jsonc`, replacing `vercel.json`'s cron) is handled b
 ## Project Structure
 
 ```
-supabase/migrations/     # Source of truth for the database schema
+migrations/              # D1 schema (SQL), applied with `wrangler d1 migrations apply`
+supabase/migrations/     # Pre-D1 history; only the attachments bucket is still used
+scripts/
+├── seed.ts              # Demo workspace (local D1 by default, --remote for deployed)
+└── patch-prisma-d1.mjs  # postinstall fix for a @prisma/adapter-d1 bug
+custom-worker.ts         # Worker entry: wraps OpenNext's worker, adds the cron
+wrangler.jsonc           # Worker config: D1 binding, cron, custom domain
 src/
 ├── proxy.ts             # Route protection. Next 16 renamed middleware → proxy;
 │                        # it must sit beside app/, so inside src/ — not the repo root.
@@ -530,7 +528,7 @@ src/
 │   ├── email/           # Brevo client + email markup
 │   ├── mcp/             # Personal access tokens + the hosted MCP tools
 │   ├── notifications/   # Who gets told what, over which channel
-│   ├── prisma.ts        # Prisma client singleton (taskflow schema)
+│   ├── prisma.ts        # Prisma client on the D1 binding, one per request
 │   ├── project-access.ts # Per-project VIEWER/EDITOR checks, used by every
 │   │                     # route that touches a task or a project
 │   ├── search/          # Keyword parsing + the cross-task search query
@@ -540,7 +538,8 @@ src/
 │   ├── types.ts         # Shared types and display config
 │   ├── use-notifications.ts  # Shared feed store + polling
 │   └── validation.ts    # Zod request schemas
-└── generated/prisma/    # Generated Prisma client (gitignored)
+└── generated/           # Generated Prisma clients: prisma/ for next dev,
+                         # prisma-cloudflare/ for the Worker (both gitignored)
 ```
 
 ## Contributing
