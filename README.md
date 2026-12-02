@@ -346,8 +346,9 @@ A few things keep requests fast — undo them at your peril:
   every route that touches a task or a project.
 - Attachments are stored in D1 and served at `/files/…` to approved members
   only — a signed-out request gets 401. Because they're served from the app's
-  own origin, only plain raster images (PNG, JPEG, GIF, WebP, AVIF) display
-  inline; everything else, PDFs included, is sent as a download with
+  own origin, only plain raster images (PNG, JPEG, GIF, WebP, AVIF) and PDFs
+  open in the browser — a PDF only if its bytes really are a PDF, since the
+  uploader picks the content type. Everything else is sent as a download with
   `nosniff` and a sandboxing CSP, so an uploaded HTML or SVG file can't run
   script in TaskFlow.
 - The workspace is **shared by default, restrictable per project**. An unfiled

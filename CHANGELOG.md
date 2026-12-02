@@ -25,7 +25,7 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
   `/files/…` to signed-in members only. All existing attachments were copied
   and checked byte-for-byte, and every link to them — including images
   embedded in descriptions and comments — now points at the new address.
-  Only plain images display inline; other files, PDFs included, download.
+  Images and PDFs open in the browser; other files download.
   Supabase now provides sign-in only.
 - **Bulk edits, drag-reordering and accepting an invitation are all-or-nothing
   again**, using D1's atomic batch instead of Prisma's transaction, which the
