@@ -14,6 +14,7 @@ import {
   Paperclip,
   ArrowUpDown,
   Layers,
+  CircleCheck,
   X,
 } from "lucide-react";
 import { ProjectPhasesDialog } from "@/components/projects/project-phases-dialog";
@@ -40,6 +41,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  AssigneeFilter,
+  UNASSIGNED_FILTER,
+} from "@/components/tasks/assignee-filter";
+import { useMembers } from "@/lib/use-members";
 import { notify } from "@/lib/notify";
 import { useProjects } from "@/lib/use-projects";
 import { matchesAllTerms, parseSearchTerms } from "@/lib/search/terms";
@@ -137,6 +143,8 @@ type Filters = {
   project: string | null;
   /** A phase id, or UNPHASED. Only meaningful with a real project filter. */
   phase: string | null;
+  /** A user id, or UNASSIGNED_FILTER for tasks nobody owns. */
+  assignee: string | null;
   /** Keywords, as handed over by the global search palette. */
   q: string | null;
 };
@@ -150,6 +158,7 @@ const isActive = (filters: Filters) =>
   filters.overdue ||
   filters.project !== null ||
   filters.phase !== null ||
+  filters.assignee !== null ||
   filters.q !== null;
 
 /**
@@ -183,6 +192,7 @@ function parseFilters(params: URLSearchParams): Filters {
     // matches nothing, which is a better outcome than a crash or a silent reset.
     project: params.get("project") || null,
     phase: params.get("project") ? params.get("phase") || null : null,
+    assignee: params.get("assignee") || null,
     q: params.get("q")?.trim() || null,
   };
 }
@@ -199,6 +209,8 @@ function urlWithout(filters: Filters, drop: keyof Filters): string {
   // A phase is part of its project — dropping the project drops it too.
   if (drop !== "project" && drop !== "phase" && filters.phase)
     next.set("phase", filters.phase);
+  if (drop !== "assignee" && filters.assignee)
+    next.set("assignee", filters.assignee);
   if (drop !== "q" && filters.q) next.set("q", filters.q);
   const query = next.toString();
   return query ? `/list?${query}` : "/list";
@@ -227,6 +239,7 @@ function ListView() {
   );
   // Only for naming the active filter chip — the tasks carry their own project.
   const { projects } = useProjects();
+  const { members } = useMembers();
   const filteredProjectId =
     filters.project && filters.project !== UNFILED ? filters.project : null;
   const { phases } = usePhases(filteredProjectId);
@@ -299,6 +312,13 @@ function ListView() {
           return false;
         }
       }
+      if (filters.assignee) {
+        if (filters.assignee === UNASSIGNED_FILTER) {
+          if (task.assigneeId !== null) return false;
+        } else if (task.assigneeId !== filters.assignee) {
+          return false;
+        }
+      }
       if (filters.phase) {
         if (filters.phase === UNPHASED) {
           if (task.phaseId !== null) return false;
@@ -333,13 +353,27 @@ function ListView() {
     rows: Task[];
     status?: TaskStatus;
     phaseId?: string | null;
+    /** Phase sections hide finished work, so their progress chip counts it here. */
+    progress?: { done: number; total: number };
   };
 
   const sections = useMemo<Section[]>(() => {
     if (groupByPhase) {
       const byPhase = new Map<string | null, Task[]>();
+      const totals = new Map<string | null, { done: number; total: number }>();
+      // Finished tasks leave their phase for one "Done" section at the bottom,
+      // so each phase only shows the work that's still open.
+      const done: Task[] = [];
       for (const task of visible) {
         const key = phases.some((phase) => phase.id === task.phaseId) ? task.phaseId : null;
+        const count = totals.get(key) ?? { done: 0, total: 0 };
+        count.total += 1;
+        if (task.status === "DONE") count.done += 1;
+        totals.set(key, count);
+        if (task.status === "DONE") {
+          done.push(task);
+          continue;
+        }
         if (!byPhase.has(key)) byPhase.set(key, []);
         byPhase.get(key)!.push(task);
       }
@@ -356,15 +390,38 @@ function ListView() {
           label: phase.name,
           rows: sortRows(byPhase.get(phase.id) ?? []),
           phaseId: phase.id,
+          progress: totals.get(phase.id) ?? { done: 0, total: 0 },
         }));
       const loose = byPhase.get(null);
       if (loose?.length) {
-        list.push({ key: "no-phase", label: "No phase", rows: sortRows(loose), phaseId: null });
+        list.push({
+          key: "no-phase",
+          label: "No phase",
+          rows: sortRows(loose),
+          phaseId: null,
+          progress: totals.get(null),
+        });
       }
       // Same rule as below: a narrowing filter hides the empty sections.
-      return isActive(filters) && (filters.status || filters.priority || filters.overdue || filters.q)
-        ? list.filter((section) => section.rows.length > 0)
-        : list;
+      const shown =
+        isActive(filters) && (filters.status || filters.priority || filters.overdue || filters.assignee || filters.q)
+          ? list.filter((section) => section.rows.length > 0)
+          : list;
+      // A phase whose tasks are all finished sinks below the ones still in
+      // progress, so open work stays at the top of the page.
+      const isComplete = (section: Section) =>
+        !!section.progress && section.progress.total > 0 && section.progress.done === section.progress.total;
+      shown.sort((a, b) => Number(isComplete(a)) - Number(isComplete(b)));
+      if (done.length) {
+        shown.push({
+          key: "DONE",
+          label: STATUS_ITEMS.DONE,
+          rows: sortRows(done),
+          status: "DONE",
+          phaseId: null,
+        });
+      }
+      return shown;
     }
 
     // Filtering down to one status and still showing four empty "Add a task to…"
@@ -400,6 +457,16 @@ function ListView() {
         ? NO_PROJECT_LABEL
         : projects.find((project) => project.id === filters.project)?.name;
     chips.push({ key: "project", label: `Project: ${name ?? "unknown"}` });
+  }
+  if (filters.assignee) {
+    const member = members.find((m) => m.id === filters.assignee);
+    const name =
+      filters.assignee === UNASSIGNED_FILTER
+        ? "Unassigned"
+        : member
+          ? displayName(member)
+          : "unknown";
+    chips.push({ key: "assignee", label: `Assignee: ${name}` });
   }
   if (filters.phase) {
     const name =
@@ -487,6 +554,14 @@ function ListView() {
     router.push(query ? `/list?${query}` : "/list");
   };
 
+  const setAssigneeFilter = (next: string | null) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (next) params.set("assignee", next);
+    else params.delete("assignee");
+    const query = params.toString();
+    router.push(query ? `/list?${query}` : "/list");
+  };
+
   const setPhaseFilter = (next: string | null) => {
     const params = new URLSearchParams(searchParams.toString());
     if (next) params.set("phase", next);
@@ -515,8 +590,11 @@ function ListView() {
   return (
     <div className="enter flex h-full flex-col">
       <header className="border-b bg-card/60 px-6 py-4 backdrop-blur">
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0">
+        {/* Wraps rather than squeezing: with a project picked the toolbar is
+            wider than most screens, and squeezing crushed the title column
+            down to one word per line. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <div className="min-w-[16rem] flex-1">
             <h1 className="text-2xl font-bold tracking-tight">List</h1>
             <p className="text-sm text-muted-foreground">
               {selectedVisible.length > 0
@@ -526,8 +604,9 @@ function ListView() {
                   } · click a row to open it, or edit any field in place`}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <ProjectFilter value={filters.project} onChange={setProjectFilter} />
+            <AssigneeFilter value={filters.assignee} onChange={setAssigneeFilter} />
             {filteredProjectId && (
               <PhaseFilter
                 projectId={filteredProjectId}
@@ -686,8 +765,10 @@ function ListView() {
             </div>
 
             <div className="space-y-4">
-              {sections.map(({ key, label, rows, status, phaseId }) => {
+              {sections.map(({ key, label, rows, status, phaseId, progress }) => {
                 const isCollapsed = collapsed.has(key);
+                const isComplete =
+                  !!progress && progress.total > 0 && progress.done === progress.total;
 
                 return (
                   <section
@@ -697,7 +778,7 @@ function ListView() {
                   >
                     <header
                       className={cn(
-                        "flex items-center gap-2 border-b px-3 py-2",
+                        "flex items-center gap-2 border-b px-3 py-2 last:border-b-0",
                         status ? "bg-[var(--tone-soft)]/60" : "bg-muted/50"
                       )}
                     >
@@ -725,10 +806,23 @@ function ListView() {
                           </>
                         ) : (
                           <>
-                            <Layers className="h-3.5 w-3.5 text-muted-foreground" />
-                            <span className="text-sm font-semibold">{label}</span>
+                            {isComplete ? (
+                              <CircleCheck className="h-3.5 w-3.5 text-emerald-600" />
+                            ) : (
+                              <Layers className="h-3.5 w-3.5 text-muted-foreground" />
+                            )}
+                            <span
+                              className={cn(
+                                "text-sm font-semibold",
+                                isComplete && "text-muted-foreground"
+                              )}
+                            >
+                              {label}
+                            </span>
                             <span className="rounded-full bg-background px-1.5 text-[11px] font-bold tabular-nums text-muted-foreground">
-                              {rows.filter((task) => task.status === "DONE").length}/{rows.length}
+                              {progress
+                                ? `${progress.done}/${progress.total}`
+                                : `${rows.filter((task) => task.status === "DONE").length}/${rows.length}`}
                             </span>
                           </>
                         )}
@@ -743,7 +837,10 @@ function ListView() {
                       </button>
                     </header>
 
+                    {/* A finished phase is just its header — the "Add a task"
+                        row would only make it look unfinished. */}
                     {!isCollapsed &&
+                      !(isComplete && rows.length === 0) &&
                       (rows.length === 0 ? (
                         <button
                           type="button"
@@ -817,7 +914,7 @@ function ListView() {
                                         className="max-w-[9rem] shrink-0"
                                       />
                                     )}
-                                    {task.phase && !groupByPhase && task.phaseId !== filters.phase && (
+                                    {task.phase && (!groupByPhase || status === "DONE") && task.phaseId !== filters.phase && (
                                       <PhaseBadge
                                         phase={task.phase}
                                         className="max-w-[9rem] shrink-0"
