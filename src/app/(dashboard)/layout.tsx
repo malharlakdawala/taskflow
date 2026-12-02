@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/sidebar";
 import { PostHogIdentify } from "@/components/providers/posthog-identify";
+import { CurrentUserProvider } from "@/components/providers/current-user";
 import { getAppUser } from "@/lib/auth";
 
 /**
@@ -19,10 +20,12 @@ export default async function DashboardLayout({
   if (user.status !== "ACTIVE") redirect("/pending");
 
   return (
-    <div className="flex h-screen">
-      <PostHogIdentify user={user} />
-      <Sidebar user={user} />
-      <main className="flex-1 overflow-auto">{children}</main>
-    </div>
+    <CurrentUserProvider user={{ id: user.id, role: user.role }}>
+      <div className="flex h-screen">
+        <PostHogIdentify user={user} />
+        <Sidebar user={user} />
+        <main className="flex-1 overflow-auto">{children}</main>
+      </div>
+    </CurrentUserProvider>
   );
 }

@@ -208,6 +208,10 @@ export const updateEmailPreferencesSchema = z
     message: "No fields to update",
   });
 
+export const updateCommentSchema = z.object({
+  content: z.string().trim().min(1, "Comment cannot be empty").max(100_000),
+});
+
 export const createCommentSchema = z.object({
   content: z.string().trim().min(1, "Comment cannot be empty").max(100_000),
 });

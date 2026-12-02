@@ -235,6 +235,14 @@ export default function TaskDetailPage() {
     );
   };
 
+  const handleCommentUpdated = (comment: Comment) => {
+    setTask((prev) =>
+      prev
+        ? { ...prev, comments: prev.comments.map((c) => (c.id === comment.id ? comment : c)) }
+        : prev
+    );
+  };
+
   const handleSubtaskAdded = (subtask: Subtask) => {
     setTask((prev) =>
       prev ? { ...prev, subtasks: [...prev.subtasks, subtask] } : prev
@@ -622,6 +630,7 @@ export default function TaskDetailPage() {
                   comments={task.comments}
                   taskId={task.id}
                   onCommentAdded={handleCommentAdded}
+                  onCommentUpdated={handleCommentUpdated}
                 />
               </CardContent>
             </Card>

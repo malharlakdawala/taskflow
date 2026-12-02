@@ -4,19 +4,35 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { TiptapEditor } from "@/components/editor/tiptap-editor";
 import { RichText } from "@/components/rich-text";
+import { useCurrentUser } from "@/components/providers/current-user";
 import { notify } from "@/lib/notify";
 import { cn, displayName, initialsFor, toPlainText } from "@/lib/utils";
 import type { Comment } from "@/lib/types";
 import { formatDistanceToNow } from "date-fns";
-import { Loader2, MessageSquarePlus } from "lucide-react";
+import { Loader2, MessageSquarePlus, Pencil } from "lucide-react";
 
 interface CommentListProps {
   comments: Comment[];
   taskId: string;
   onCommentAdded: (comment: Comment) => void;
+  onCommentUpdated: (comment: Comment) => void;
 }
 
-export function CommentList({ comments, taskId, onCommentAdded }: CommentListProps) {
+/** An "empty" Tiptap document is still "<p></p>", so check the text content. */
+const hasText = (html: string) => toPlainText(html).length > 0 || /<img\b/i.test(html);
+
+/**
+ * createdAt and updatedAt are written a few milliseconds apart on creation, so
+ * only a gap of more than a few seconds means someone went back and edited it.
+ */
+const wasEdited = (comment: Comment) =>
+  new Date(comment.updatedAt).getTime() - new Date(comment.createdAt).getTime() > 5000;
+
+export function CommentList({ comments, taskId, onCommentAdded, onCommentUpdated }: CommentListProps) {
+  const currentUser = useCurrentUser();
+  /** The comment being edited, and the editor's current HTML for it. */
+  const [editing, setEditing] = useState<{ id: string; html: string } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [newComment, setNewComment] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   /**
@@ -67,9 +83,27 @@ export function CommentList({ comments, taskId, onCommentAdded }: CommentListPro
     };
   }, [comments]);
 
-  // An "empty" Tiptap document is still "<p></p>", so check the text content.
-  const hasContent =
-    toPlainText(newComment).length > 0 || /<img\b/i.test(newComment);
+  const hasContent = hasText(newComment);
+
+  const saveEdit = async () => {
+    if (!editing || !hasText(editing.html)) return;
+    setIsSaving(true);
+    try {
+      const response = await fetch(`/api/tasks/${taskId}/comments/${editing.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: editing.html }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body?.error ?? "Could not save comment");
+      onCommentUpdated(body);
+      setEditing(null);
+    } catch (error) {
+      notify.error("Could not save comment", error instanceof Error ? error.message : undefined);
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const handleSubmitComment = async () => {
     if (!hasContent) return;
@@ -136,9 +170,54 @@ export function CommentList({ comments, taskId, onCommentAdded }: CommentListPro
                       addSuffix: true,
                     })}
                   </time>
+                  {wasEdited(comment) && (
+                    <span
+                      className="text-xs text-muted-foreground"
+                      title={`Edited ${new Date(comment.updatedAt).toLocaleString()}`}
+                    >
+                      (edited)
+                    </span>
+                  )}
+                  {currentUser?.id === comment.authorId && editing?.id !== comment.id && (
+                    <button
+                      type="button"
+                      onClick={() => setEditing({ id: comment.id, html: comment.content })}
+                      disabled={editing !== null}
+                      aria-label="Edit comment"
+                      className={cn(
+                        "ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground",
+                        "transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      )}
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit
+                    </button>
+                  )}
                 </div>
-                {/* Rendered as rich text — previously the raw HTML string. */}
-                <RichText html={comment.content} className="mt-1.5" />
+                {editing?.id === comment.id ? (
+                  <div className="mt-1.5">
+                    <TiptapEditor
+                      autoFocus
+                      content={comment.content}
+                      onChange={(html) => setEditing({ id: comment.id, html })}
+                      placeholder="Edit your comment…"
+                      className="min-h-[80px]"
+                    />
+                    <div className="mt-2 flex items-center justify-end gap-2">
+                      <Button variant="ghost" size="sm" onClick={() => setEditing(null)} disabled={isSaving}>
+                        Cancel
+                      </Button>
+                      <Button size="sm" onClick={saveEdit} disabled={!hasText(editing.html) || isSaving}>
+                        {isSaving && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                        {isSaving ? "Saving…" : "Save"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  /* Rendered as rich text — previously the raw HTML string. */
+                  <RichText html={comment.content} className="mt-1.5" />
+                )}
               </div>
             </li>
           ))}
