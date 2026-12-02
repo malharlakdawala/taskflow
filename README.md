@@ -26,7 +26,7 @@ an MCP endpoint that runs as you, with the same permissions and the same
 notifications as the web app.**
 
 Deploy it on Cloudflare Workers with a D1 database, plus a free Supabase project
-for sign-in and file storage, and it costs nothing to run for a team.
+for sign-in, and it costs nothing to run for a team.
 
 ## See it working
 
@@ -64,8 +64,8 @@ for any picture in a description, comment or attachment.
 - **Frontend:** Next.js 16 (App Router) + TypeScript + Tailwind CSS v4
 - **UI Components:** shadcn/ui on Base UI
 - **Hosting:** Cloudflare Workers via `@opennextjs/cloudflare`
-- **Database:** Cloudflare D1 (SQLite)
-- **Auth & file storage:** Supabase (Auth + Storage)
+- **Database & file storage:** Cloudflare D1 (SQLite)
+- **Auth:** Supabase Auth
 - **ORM:** Prisma 7 (driver adapter, `@prisma/adapter-d1`)
 - **Rich Text:** Tiptap
 - **Drag & Drop:** @hello-pangea/dnd
@@ -114,7 +114,8 @@ for any picture in a description, comment or attachment.
   Settings → Notifications lets each member turn the emailed copy of
   assignments, comments or due-date reminders off individually — the in-app
   feed always gets one regardless
-- **File Attachments** — Uploads to Supabase Storage, recorded against the task in D1
+- **File Attachments** — Stored in D1 alongside the task (up to 10 MB each) and
+  served by the app at `/files/…` to signed-in members only
 - **Admin Settings** — Approve or decline new sign-ups, manage roles
 - **Dark Mode**
 - **MCP** — Every member can connect their own terminal from Settings → MCP:
@@ -124,8 +125,8 @@ for any picture in a description, comment or attachment.
 
 ## Quick start
 
-TaskFlow keeps its data in **Cloudflare D1** and uses **Supabase** only for
-sign-in and file attachments. Two ways in. **Take the first one** unless you
+TaskFlow keeps its data and files in **Cloudflare D1** and uses **Supabase**
+only for sign-in. Two ways in. **Take the first one** unless you
 already know you want hosted services — it needs no accounts and no signup.
 
 ### Run it locally (no accounts, ~2 minutes)
@@ -136,7 +137,7 @@ Requires **Node.js 24**, **Docker** running, and the
 ```bash
 git clone https://github.com/malharlakdawala/taskflow.git && cd taskflow
 npm install
-supabase start          # local Supabase Auth + Storage
+supabase start          # local Supabase Auth
 npx wrangler d1 migrations apply taskflow --local   # local D1 tables
 cp .env.example .env.local
 ```
@@ -164,12 +165,10 @@ a fictional workspace of 20 tasks, comments and notifications.
 For anything you intend to keep. Needs a **Cloudflare account** (Workers + D1)
 and a **Supabase project** — the free tiers of both are plenty.
 
-#### 1. Create the Supabase project (sign-in and attachments)
+#### 1. Create the Supabase project (sign-in only)
 
 At [supabase.com/dashboard](https://supabase.com/dashboard) → **New project**.
-Then create the attachments storage bucket by running
-`supabase/migrations/20260727092452_taskflow_attachments_bucket.sql` in the SQL
-Editor. TaskFlow's data doesn't live in Supabase, so none of the other files in
+That's all Supabase needs: TaskFlow uses only its Auth. None of the files in
 `supabase/migrations/` are needed — they're the history of the schema from
 before the move to D1.
 
@@ -345,9 +344,12 @@ A few things keep requests fast — undo them at your peril:
   routes are the only gate: approval and admin checks in `src/lib/auth.ts`, and
   per-project VIEWER/EDITOR checks in `src/lib/project-access.ts`, applied by
   every route that touches a task or a project.
-- Attachment URLs are public and unguessable (uuid-prefixed), but the bucket
-  cannot be listed — there is no SELECT policy on `storage.objects`, so nobody
-  can enumerate uploads. Writes are confined to the uploader's own `<uid>/` prefix.
+- Attachments are stored in D1 and served at `/files/…` to approved members
+  only — a signed-out request gets 401. Because they're served from the app's
+  own origin, only plain raster images (PNG, JPEG, GIF, WebP, AVIF) display
+  inline; everything else, PDFs included, is sent as a download with
+  `nosniff` and a sandboxing CSP, so an uploaded HTML or SVG file can't run
+  script in TaskFlow.
 - The workspace is **shared by default, restrictable per project**. An unfiled
   task is visible to every approved member, same as always. A project can be
   narrowed to a roster instead: VIEWER reads its tasks, EDITOR can also create,
@@ -464,7 +466,7 @@ The task appears in the web app on the next refresh.
 
 ## Deploying to Cloudflare Workers
 
-TaskFlow runs on Cloudflare Workers via [`@opennextjs/cloudflare`](https://opennext.js.org/cloudflare), served at `https://taskflow.coldocean.io` (a Workers Custom Domain declared in `wrangler.jsonc`) and, as a fallback, `taskflow.malharlakdawala.workers.dev`. Its data lives in **Cloudflare D1** (the `DB` binding); Supabase still provides sign-in and attachment storage.
+TaskFlow runs on Cloudflare Workers via [`@opennextjs/cloudflare`](https://opennext.js.org/cloudflare), served at `https://taskflow.coldocean.io` (a Workers Custom Domain declared in `wrangler.jsonc`) and, as a fallback, `taskflow.malharlakdawala.workers.dev`. Its data and uploaded files live in **Cloudflare D1** (the `DB` binding); Supabase only provides sign-in.
 
 1. Create the database once: `npx wrangler d1 create taskflow --location apac`, and put its id in `d1_databases` in `wrangler.jsonc`.
 2. Create or update its tables: `npx wrangler d1 migrations apply taskflow --remote` (the SQL files in `migrations/`).
@@ -501,7 +503,7 @@ The Cron Trigger (`wrangler.jsonc`, replacing `vercel.json`'s cron) is handled b
 
 ```
 migrations/              # D1 schema (SQL), applied with `wrangler d1 migrations apply`
-supabase/migrations/     # Pre-D1 history; only the attachments bucket is still used
+supabase/migrations/     # Pre-D1 history, no longer applied
 scripts/
 ├── seed.ts              # Demo workspace (local D1 by default, --remote for deployed)
 └── patch-prisma-d1.mjs  # postinstall fix for a @prisma/adapter-d1 bug
@@ -532,7 +534,8 @@ src/
 │   ├── project-access.ts # Per-project VIEWER/EDITOR checks, used by every
 │   │                     # route that touches a task or a project
 │   ├── search/          # Keyword parsing + the cross-task search query
-│   ├── storage.ts       # Supabase Storage upload helpers
+│   ├── storage.ts       # File storage in D1 (chunked), served at /files/
+│   ├── d1-batch.ts      # All-or-nothing multi-row writes via D1 batch()
 │   ├── supabase/        # Supabase clients (browser, server, session)
 │   ├── tasks.ts         # Shared query shape + serialisation
 │   ├── types.ts         # Shared types and display config

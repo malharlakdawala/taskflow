@@ -75,8 +75,8 @@ styling, `cn()` for conditional classes, and existing components from
 
 Three of these have bitten people already:
 
-- **The data lives in Cloudflare D1 (SQLite), not Supabase.** Supabase only
-  handles sign-in and attachment storage. `src/lib/prisma.ts` reaches D1
+- **The data and uploaded files live in Cloudflare D1 (SQLite), not
+  Supabase.** Supabase only handles sign-in. `src/lib/prisma.ts` reaches D1
   through the Worker's `DB` binding, so there is no connection string, and
   Postgres-only Prisma features (`mode: "insensitive"`,
   `relationLoadStrategy`, raw Postgres SQL) don't work.
@@ -85,6 +85,10 @@ Three of these have bitten people already:
   `prisma migrate diff` (the README's "Changing the schema" has the exact
   commands), apply it with `wrangler d1 migrations apply`, and run
   `npx prisma generate`. `supabase/migrations/` is history from before D1.
+- **Writes that must happen together use `atomicBatch()`** from
+  `src/lib/d1-batch.ts`, not `prisma.$transaction([...])`: Prisma's D1 adapter
+  runs a transaction as separate queries, so a failure halfway would leave the
+  earlier writes in place.
 - **Notifications fan out on write.** `src/lib/notifications/dispatch.ts` is
   the single place that decides who hears about something. If you add a way to
   change a task, route it through there so the terminal and the web app agree

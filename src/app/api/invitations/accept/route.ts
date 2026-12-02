@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { atomicBatch } from "@/lib/d1-batch";
 import { getAppUser, unauthorized } from "@/lib/auth";
 import { acceptInvitationSchema, formatZodError } from "@/lib/validation";
 import {
@@ -82,21 +83,19 @@ export async function POST(request: Request) {
   const role =
     invitation.role === "ADMIN" || user.role === "ADMIN" ? "ADMIN" : "MEMBER";
 
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: user.id },
-      data: {
-        status: "ACTIVE",
-        role,
-        approvedAt: new Date(),
-        // Who vouched for them, same column the approval queue writes.
-        approvedById: invitation.invitedById,
-      },
-    }),
-    prisma.invitation.update({
-      where: { id: invitation.id },
-      data: { acceptedAt: new Date() },
-    }),
+  // Activating the member and using up the invitation happen together or not
+  // at all (see src/lib/d1-batch.ts for why this isn't prisma.$transaction).
+  const now = new Date();
+  await atomicBatch([
+    {
+      // approvedById: who vouched for them, same column the approval queue writes.
+      sql: `UPDATE "User" SET "status" = 'ACTIVE', "role" = ?, "approvedAt" = ?, "approvedById" = ?, "updatedAt" = ? WHERE "id" = ?`,
+      params: [role, now, invitation.invitedById, now, user.id],
+    },
+    {
+      sql: `UPDATE "Invitation" SET "acceptedAt" = ?, "updatedAt" = ? WHERE "id" = ?`,
+      params: [now, now, invitation.id],
+    },
   ]);
 
   // Deliberately no notification. The "your account was approved" mail exists

@@ -11,10 +11,8 @@ every task in it.
 
 Not the ones your team uses — free tiers are fine:
 
-- **A separate Supabase project**, for the demo's sign-in. Create the
-  attachments bucket by running
-  `supabase/migrations/20260727092452_taskflow_attachments_bucket.sql` in its
-  SQL Editor.
+- **A separate Supabase project**, for the demo's sign-in. Nothing else to
+  set up there.
 - **A separate D1 database**: `npx wrangler d1 create taskflow-demo`.
 - **A separate Worker.** Copy `wrangler.jsonc` to `wrangler.demo.jsonc` and
   change `name` (e.g. `taskflow-demo`), the `d1_databases` entry to the demo

@@ -1,5 +1,6 @@
 import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { atomicBatch } from "@/lib/d1-batch";
 import { requireMember } from "@/lib/auth";
 import { getProjectRole } from "@/lib/project-access";
 import { reorderTasksSchema, formatZodError } from "@/lib/validation";
@@ -7,8 +8,8 @@ import { notifyTaskUpdated, describeTaskValues } from "@/lib/notifications/dispa
 
 /**
  * Persists a drag-and-drop rearrangement. The board sends every task whose
- * column or position changed; the writes run in one transaction so the board
- * never ends up half-reordered.
+ * column or position changed; the writes run in one D1 batch
+ * (src/lib/d1-batch.ts) so the board never ends up half-reordered.
  */
 export async function POST(request: Request) {
   const guard = await requireMember();
@@ -54,10 +55,12 @@ export async function POST(request: Request) {
     (task) => previousStatus.get(task.id) !== task.status
   );
 
-  await prisma.$transaction(
-    tasks.map(({ id, status, order }) =>
-      prisma.task.update({ where: { id }, data: { status, order } })
-    )
+  const now = new Date();
+  await atomicBatch(
+    tasks.map(({ id, status, order }) => ({
+      sql: `UPDATE "Task" SET "status" = ?, "order" = ?, "updatedAt" = ? WHERE "id" = ?`,
+      params: [status, order, now, id],
+    }))
   );
 
   if (moved.length > 0) {

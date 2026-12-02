@@ -1,9 +1,11 @@
 import { NextResponse, after } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { atomicBatch, chunked, isForeignKeyError, placeholders, type D1Statement } from "@/lib/d1-batch";
 import { requireMember } from "@/lib/auth";
 import { bulkUpdateSchema, bulkDeleteSchema, formatZodError } from "@/lib/validation";
 import { getProjectRole, requireTaskProjectRole } from "@/lib/project-access";
+import { attachmentKeysForTasks, deleteFiles } from "@/lib/storage";
 import type { AppUser } from "@/lib/auth";
 import {
   describeTaskValues,
@@ -129,20 +131,31 @@ export async function PATCH(request: Request) {
       ? []
       : before.filter((task) => task.projectId !== projectId).map((task) => task.id);
 
-  let result;
+  // The field update and the phase clearing commit together or not at all
+  // (src/lib/d1-batch.ts). Column names come only from the validated fields
+  // above, never from the request.
+  const now = new Date();
+  const columns = Object.keys(data) as (keyof typeof data)[];
+  const setClause = [...columns.map((column) => `"${column}" = ?`), `"updatedAt" = ?`].join(", ");
+  const setValues = [...columns.map((column) => data[column]), now];
+  const statements: D1Statement[] = [
+    ...chunked(ids).map((chunk) => ({
+      sql: `UPDATE "Task" SET ${setClause} WHERE "id" IN (${placeholders(chunk.length)})`,
+      params: [...setValues, ...chunk],
+    })),
+    ...chunked(changingProject).map((chunk) => ({
+      sql: `UPDATE "Task" SET "phaseId" = NULL WHERE "id" IN (${placeholders(chunk.length)})`,
+      params: chunk,
+    })),
+  ];
+  const updateStatementCount = chunked(ids).length;
+
+  let updatedCount: number;
   try {
-    [result] = await prisma.$transaction([
-      prisma.task.updateMany({ where: { id: { in: ids } }, data }),
-      prisma.task.updateMany({
-        where: { id: { in: changingProject } },
-        data: { phaseId: null },
-      }),
-    ]);
+    const changes = await atomicBatch(statements);
+    updatedCount = changes.slice(0, updateStatementCount).reduce((sum, n) => sum + n, 0);
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2003"
-    ) {
+    if (isForeignKeyError(error)) {
       return NextResponse.json({ error: "Project not found" }, { status: 400 });
     }
     throw error;
@@ -184,7 +197,7 @@ export async function PATCH(request: Request) {
     );
   }
 
-  return NextResponse.json({ success: true, updated: result.count });
+  return NextResponse.json({ success: true, updated: updatedCount });
 }
 
 export async function DELETE(request: Request) {
@@ -206,9 +219,11 @@ export async function DELETE(request: Request) {
   );
   if (accessRejection) return accessRejection;
 
+  const fileKeys = await attachmentKeysForTasks(parsed.data.ids);
   const result = await prisma.task.deleteMany({
     where: { id: { in: parsed.data.ids } },
   });
+  await deleteFiles(fileKeys);
 
   return NextResponse.json({ success: true, deleted: result.count });
 }

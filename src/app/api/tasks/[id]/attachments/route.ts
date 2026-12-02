@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { createClient } from "@/lib/supabase/server";
 import { requireMember } from "@/lib/auth";
 import { requireTaskProjectRole } from "@/lib/project-access";
 import { MAX_UPLOAD_BYTES, uploadToBucket } from "@/lib/storage";
@@ -64,8 +63,7 @@ export async function POST(
     );
   }
 
-  const supabase = await createClient();
-  const result = await uploadToBucket(supabase, guard.user.id, file);
+  const result = await uploadToBucket(new URL(request.url).origin, guard.user.id, file);
 
   if ("error" in result) {
     return NextResponse.json({ error: result.error }, { status: 500 });

@@ -13,14 +13,23 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
 ### Changed
 
 - **The database moved from Supabase Postgres to Cloudflare D1.** All data was
-  copied and verified value-for-value. Supabase still handles sign-in and
-  attachment storage, so accounts and passwords are unchanged. The TaskFlow
+  copied and verified value-for-value. Supabase still handles sign-in, so
+  accounts and passwords are unchanged. The TaskFlow
   user record is now created by the app on first sign-in (replacing the
   Supabase trigger), with the same rule: the first user ever is an active
   admin, everyone after starts pending. Vercel is no longer a deploy target,
   since D1 is only reachable from Workers.
 - **`mcp-server/` is now a stdio bridge to the hosted MCP endpoint**, authorised
   by a personal access token instead of a database connection string.
+- **Attachments moved from Supabase Storage into D1**, served by the app at
+  `/files/…` to signed-in members only. All existing attachments were copied
+  and checked byte-for-byte, and every link to them — including images
+  embedded in descriptions and comments — now points at the new address.
+  Only plain images display inline; other files, PDFs included, download.
+  Supabase now provides sign-in only.
+- **Bulk edits, drag-reordering and accepting an invitation are all-or-nothing
+  again**, using D1's atomic batch instead of Prisma's transaction, which the
+  D1 adapter runs as separate queries.
 
 ### Added
 

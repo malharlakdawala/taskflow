@@ -7,6 +7,7 @@ import { updateTaskSchema, formatZodError } from "@/lib/validation";
 import { checkParent } from "@/lib/tasks-parent";
 import { phaseBelongsTo } from "@/lib/phase-access";
 import { requireTaskProjectRole } from "@/lib/project-access";
+import { attachmentKeysForTasks, deleteFiles } from "@/lib/storage";
 import { TASK_DETAIL_INCLUDE, serializeTask } from "@/lib/tasks";
 import {
   notifyTaskAssigned,
@@ -225,6 +226,7 @@ export async function DELETE(
   const rejection = await requireTaskProjectRole(guard.user, existing.projectId, "EDITOR");
   if (rejection) return rejection.status === 404 ? notFound() : rejection;
 
+  const fileKeys = await attachmentKeysForTasks([id]);
   try {
     await prisma.task.delete({ where: { id } });
   } catch (error) {
@@ -236,6 +238,7 @@ export async function DELETE(
     }
     throw error;
   }
+  await deleteFiles(fileKeys);
 
   return NextResponse.json({ success: true });
 }

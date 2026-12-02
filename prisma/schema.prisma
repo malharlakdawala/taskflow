@@ -348,6 +348,29 @@ model Attachment {
   @@index([taskId], map: "Attachment_taskId_idx")
 }
 
+/// An uploaded file (task attachment or inline editor image), stored in D1
+/// itself rather than an object store. `key` is the path it's served at under
+/// /files/ (src/app/files/[...key]/route.ts). The bytes live in
+/// StoredFileChunk, split because D1 caps one value at about 2 MB while
+/// uploads may be up to 10 MB. Written and read through the D1 binding
+/// directly (src/lib/storage.ts), so all chunks land in one atomic batch.
+model StoredFile {
+  key         String             @id
+  contentType String
+  size        Int
+  chunks      StoredFileChunk[]
+  createdAt   DateTime           @default(now())
+}
+
+model StoredFileChunk {
+  key   String
+  index Int
+  data  Bytes
+  file  StoredFile @relation(fields: [key], references: [key], onDelete: Cascade)
+
+  @@id([key, index])
+}
+
 model Tag {
   id        String    @id @default(uuid())
   name      String    @unique
