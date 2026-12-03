@@ -398,7 +398,7 @@ const getTask: McpTool = {
   name: "get_task",
   description:
     "Everything about one task, including its comments and attachments.",
-  inputSchema: object({ task_id: str("Task id") }, ["task_id"]),
+  inputSchema: object({ task_id: str("The task's UUID, as returned by list_tasks or shown in its URL") }, ["task_id"]),
   schema: z.object({ task_id: z.uuid() }),
   async run(args, actor) {
     const { task_id } = args as { task_id: string };
@@ -453,7 +453,7 @@ const updateTask: McpTool = {
     "Moving a task to another project drops its phase unless you pass one.",
   inputSchema: object(
     {
-      task_id: str("Task id"),
+      task_id: str("The task's UUID, as returned by list_tasks or shown in its URL"),
       title: str("New title"),
       description: str("New description. Markdown is supported."),
       status: enumOf(STATUSES, "New status"),
@@ -612,7 +612,7 @@ const updateTask: McpTool = {
 const deleteTask: McpTool = {
   name: "delete_task",
   description: "Delete a task, along with its comments and attachments.",
-  inputSchema: object({ task_id: str("Task id") }, ["task_id"]),
+  inputSchema: object({ task_id: str("The task's UUID, as returned by list_tasks or shown in its URL") }, ["task_id"]),
   schema: z.object({ task_id: z.uuid() }),
   async run(args, actor) {
     const { task_id } = args as { task_id: string };
@@ -644,7 +644,7 @@ const addComment: McpTool = {
   description: "Comment on a task, as you.",
   inputSchema: object(
     {
-      task_id: str("Task id"),
+      task_id: str("The task's UUID, as returned by list_tasks or shown in its URL"),
       content: str("Comment body. Markdown is supported."),
     },
     ["task_id", "content"]
@@ -705,7 +705,7 @@ const moveTask: McpTool = {
   name: "move_task",
   description: "Shorthand for changing only a task's status.",
   inputSchema: object(
-    { task_id: str("Task id"), status: enumOf(STATUSES, "Status to move it to") },
+    { task_id: str("The task's UUID, as returned by list_tasks or shown in its URL"), status: enumOf(STATUSES, "Status to move it to") },
     ["task_id", "status"]
   ),
   schema: z.object({ task_id: z.uuid(), status: z.enum(STATUSES) }),

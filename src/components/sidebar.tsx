@@ -23,7 +23,10 @@ import { ProjectDot } from "@/components/projects/project-badge";
 import { useProjects } from "@/lib/use-projects";
 import { signOut } from "@/app/(auth)/actions";
 import { useTheme } from "next-themes";
+import { useSyncExternalStore } from "react";
 import type { SessionUser } from "@/lib/types";
+
+const noSubscription = () => () => {};
 
 const navigation = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -36,7 +39,13 @@ const navigation = [
 
 export function Sidebar({ user }: { user: SessionUser }) {
   const pathname = usePathname();
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
+  // The server can't know the theme, but next-themes reads it from
+  // localStorage on the browser's very first render — so a dark-mode user got
+  // "Dark mode" from the server and "Light mode" from the client: React
+  // hydration error #418 on every page. Only use the theme once mounted.
+  const mounted = useSyncExternalStore(noSubscription, () => true, () => false);
+  const isDark = mounted && resolvedTheme === "dark";
   const { projects } = useProjects();
 
   // Archived projects leave the sidebar — that is what archiving is for.
@@ -177,14 +186,14 @@ export function Sidebar({ user }: { user: SessionUser }) {
           variant="ghost"
           size="sm"
           className="w-full justify-start gap-3 text-muted-foreground hover:text-foreground"
-          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          onClick={() => setTheme(isDark ? "light" : "dark")}
         >
-          {theme === "dark" ? (
+          {isDark ? (
             <Sun className="h-[18px] w-[18px]" />
           ) : (
             <Moon className="h-[18px] w-[18px]" />
           )}
-          {theme === "dark" ? "Light mode" : "Dark mode"}
+          {isDark ? "Light mode" : "Dark mode"}
         </Button>
 
         <form action={signOut}>

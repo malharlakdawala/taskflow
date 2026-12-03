@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { AppUser } from "@/lib/auth";
 import { bearerToken, userForToken } from "@/lib/mcp/tokens";
+import { describeIssues, normalizeArguments } from "@/lib/mcp/arguments";
 import { McpToolError, TOOLS, TOOLS_BY_NAME } from "@/lib/mcp/tools";
 import {
   captureMcpInitialize,
@@ -235,13 +236,11 @@ async function callTool(id: Id, message: RpcRequest, actor: AppUser) {
   }
 
   const rawArgs = message.params?.arguments ?? {};
-  const args = tool.schema.safeParse(rawArgs);
+  const args = tool.schema.safeParse(normalizeArguments(tool, rawArgs));
   if (!args.success) {
     // Returned as a tool error rather than a protocol error: the model wrote
     // these arguments and is the one that can correct them.
-    const detail = args.error.issues
-      .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
-      .join("; ");
+    const detail = describeIssues(tool, rawArgs, args.error.issues);
     await captureMcpToolCall(actor, {
       toolName: name,
       toolDescription: tool.description,

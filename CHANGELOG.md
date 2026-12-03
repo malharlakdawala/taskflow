@@ -10,6 +10,17 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
 
 ## [Unreleased]
 
+### Fixed
+
+- **No more hydration error (#418) for dark-mode users.** The sidebar's theme
+  toggle rendered "Dark mode" on the server and "Light mode" in the browser,
+  which made React throw on every page load. It now picks its label after load.
+- **Pages that crash show a recovery screen** ("Something went wrong" with Try
+  again) instead of a blank page; the sidebar stays usable. Caught errors are
+  still reported to PostHog.
+- **MCP task tools accept `taskId` and `id`** as well as `task_id`, and invalid
+  arguments now say what is missing or malformed instead of "Invalid input".
+
 ### Changed
 
 - **The database moved from Supabase Postgres to Cloudflare D1.** All data was
