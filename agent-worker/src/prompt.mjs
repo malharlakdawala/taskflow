@@ -64,13 +64,15 @@ Then:
 2. git checkout -b ${branch}
 3. Run the install command from agent_settings, if any.
 4. If agent_settings.database.engine is not NONE, start a throwaway LOCAL database of that engine for this run only and run the setup and seed commands. If you cannot, skip the checks that need it and say so in your summary.
-5. Make the smallest change that fixes the problem, following the repository's existing style. Add or update a test when it is practical.
-6. Run the lint, build and test commands that are set. Fix failures your change caused. If something was already failing before your change, note it and carry on.
-7. If the fix turns out bigger than MINOR (or would touch a blocked path), undo your changes (git checkout -- . && git checkout ${job.repo.baseBranch}), call set_triage again with the new size, and escalate as in step 2.
-8. Commit: "fix: <what you fixed> (TaskFlow ${shortId})". Push: git push -u origin ${branch}
-9. Open the pull request with gh pr create --base ${job.repo.baseBranch} --head ${branch} --reviewer ${process.env.AGENT_PR_REVIEWERS || "arpit-coldocean"}, with a title and a body covering: the problem, the change, the checks you ran, and the task link ${job.taskUrl}.
-10. add_comment on the task (internal): a plain-language summary of what was wrong and what you changed, the checks you ran, and the PR link.
-11. update_task: status IN_REVIEW. TaskFlow tells the client it is being tested; do not add a client comment for that.
+5. Plan before you edit: write down (for your own use) the exact files and lines you will change, why this is the right place, and how you will know it worked. Read the surrounding code and the repo's existing conventions first. Prefer the root cause over a workaround; avoid !important, duplicated rules, copy-pasted blocks and unrelated tidying.
+6. Measure before: run the lint, build and test commands that are set, and note anything already failing so you can tell it from your own breakage.
+7. Execute: make the smallest clean change, in the repository's existing style, readable by the next developer. Add or update a test when it is practical.
+8. Measure after: run the same commands again and compare. Fix failures your change caused. If you can render the page (a dev server or a screenshot tool is available), check the change visually; if you cannot, say so plainly. Look at your own diff (git diff) as a reviewer would, and remove anything that is not needed.
+9. If the fix turns out bigger than MINOR (or would touch a blocked path), undo your changes (git checkout -- . && git checkout ${job.repo.baseBranch}), call set_triage again with the new size, and escalate as in step 2.
+10. Commit: "fix: <what you fixed> (TaskFlow ${shortId})". Push: git push -u origin ${branch}
+11. Open the pull request with gh pr create --base ${job.repo.baseBranch} --head ${branch} --reviewer ${process.env.AGENT_PR_REVIEWERS || "arpit-coldocean"}, with a title and a body covering: the problem, the plan, the change, the checks before and after (what passed, what was already failing), what you could NOT verify, and the task link ${job.taskUrl}.
+12. add_comment on the task (internal): a plain-language summary of what was wrong and what you changed, the checks you ran, and the PR link.
+13. update_task: status IN_REVIEW. TaskFlow tells the client it is being tested; do not add a client comment for that.
 Finish with status PR_OPENED.
 `
 }

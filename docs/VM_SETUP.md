@@ -98,7 +98,7 @@ For the client to hear "the fix is on our test site", TaskFlow has to know the P
 was merged and the dev site deployed:
 - Add the **webhook** (step 5 prints the fields): payload URL
   `https://<taskflow host>/api/github/webhook`, secret = `GITHUB_WEBHOOK_SECRET`,
-  events **Pull requests** and **Deployment statuses**.
+  events **Pull requests** and **Deployment statuses**, plus **Workflow runs** if the dev deploy is a GitHub Actions workflow (e.g. "Deploy dev") that records no Deployment.
 - The repo must publish **deployment statuses** for the dev site. Vercel and
   Cloudflare Pages do this automatically (environment "Preview" or "Development").
   With GitHub Actions, deploy the `dev` branch through a job that uses

@@ -54,6 +54,8 @@ export async function handleGithubEvent(event: string | null, payload: unknown):
   const settings = run?.task.project?.agentSettings;
   if (!run || !settings) return { handled: false, detail: "no merged run for this commit" };
   if (repoKey(settings.repoUrl) !== action.repo) return { handled: false, detail: "repository does not match the project" };
+  // A workflow run names its branch: only the base branch's deploy is the dev site.
+  if (action.branch && action.branch !== settings.baseBranch) return { handled: false, detail: `deployed from ${action.branch}, not ${settings.baseBranch}` };
 
   await prisma.agentRun.update({ where: { id: run.id }, data: { deployedAt: new Date(), devUrl: action.url } });
   await teamNote(

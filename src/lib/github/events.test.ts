@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { classify, isDevEnvironment, repoKey, taskKeyFromPullRequest, verifySignature } from "./events";
+import { classify, isDevDeployWorkflow, isDevEnvironment, repoKey, taskKeyFromPullRequest, verifySignature } from "./events";
 
 const TASK = "0f1e2d3c-4b5a-4968-8776-655443322110";
 const repository = { html_url: "https://github.com/Acme/Shop" };
@@ -87,4 +87,21 @@ test("only successful deployments, and the url must be http(s)", () => {
   assert.equal(ok.kind === "deployed" && ok.url, "https://dev.acme.example");
   const bad = classify("deployment_status", { ...deployed("dev"), deployment_status: { state: "success", environment: "dev", environment_url: "javascript:alert(1)" } });
   assert.equal(bad.kind === "deployed" && bad.url, null);
+});
+
+const workflowRun = (name: string, conclusion: string | null = "success", branch = "dev") => ({
+  action: "completed",
+  repository,
+  workflow_run: { name, conclusion, head_sha: "ABCDEF1234567890", head_branch: branch },
+});
+
+test("workflow runs: a successful dev deploy counts, production and failures never do", () => {
+  for (const name of ["Deploy dev", "Dev deploy", "Deploy to staging"]) assert.equal(isDevDeployWorkflow(name), true, name);
+  for (const name of ["Deploy production", "Deploy prod", "Deploy dev and prod", "CI", "Lint dev", ""]) assert.equal(isDevDeployWorkflow(name), false, name);
+  const ok = classify("workflow_run", workflowRun("Deploy dev"));
+  assert.deepEqual(ok.kind === "deployed" && [ok.sha, ok.branch, ok.url], ["abcdef1234567890", "dev", null]);
+  assert.equal(classify("workflow_run", workflowRun("Deploy dev", "failure")).kind, "ignore");
+  assert.equal(classify("workflow_run", workflowRun("Deploy dev", null)).kind, "ignore");
+  assert.equal(classify("workflow_run", { ...workflowRun("Deploy dev"), action: "requested" }).kind, "ignore");
+  assert.equal(classify("workflow_run", workflowRun("Deploy production")).kind, "ignore");
 });

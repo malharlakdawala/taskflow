@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * GitHub's webhook for the repositories the coding agent works on.
- * Subscribe it to "Pull requests" and "Deployment statuses" (see docs/VM_SETUP.md).
+ * Subscribe it to "Pull requests", "Deployment statuses" and (for a dev deploy that is an Actions workflow) "Workflow runs" (see docs/VM_SETUP.md).
  *
  * No user session: GitHub proves itself by signing the body with
  * GITHUB_WEBHOOK_SECRET. Unset secret or bad signature is a 401 before the body
