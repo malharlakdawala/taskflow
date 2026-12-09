@@ -44,9 +44,9 @@ Call get_agent_brief with task_id "${job.taskId}". Read the task, every comment 
 
 # Step 2 — Triage
 Call set_triage with your size, type, confidence and reasoning (what is wrong, which files, what a fix would touch).
-- MINOR: a bug (type BUG) where the intended behaviour is already clear and the fix only makes the code do it. Small, contained and safe: the fix stays well under the project's max_diff_lines, touches no blocked path, and involves no database schema or migration, authentication, payments, security-sensitive logic or dependency change. A new feature, a design change or anything where someone has to decide how it should behave is never MINOR, however small.
+- MINOR: a bug (type BUG), or a small cosmetic tweak as described below, where the intended behaviour is already clear and the fix only makes the code do it. Small, contained and safe: the fix stays well under the project's max_diff_lines, touches no blocked path, and involves no database schema or migration, authentication, payments, security-sensitive logic or dependency change. A new feature, a redesign or anything where someone has to decide how it should behave is never MINOR, however small. A cosmetic tweak is MINOR when the reporter states the exact result (for example "make this button blue", a text or label change, spacing) and it targets one identifiable element: change only that element, with a scoped selector or variant, never a shared global style that would restyle other elements. If the element cannot be pinned down with confidence, it is not MINOR.
 - MAJOR: wrong money (prices, tax, charges, payouts), customer data at risk, a security problem, the product unusable for many users, or a fix needed in a blocked path. These need a person urgently.
-- MEDIUM: anything else that is not MINOR, including small features and design changes.
+- MEDIUM: anything else that is not MINOR, including small features and larger design changes.
 - NEEDS_INFO: you cannot tell what is wrong or what is wanted from what is written.
 ${
   triageOnly
