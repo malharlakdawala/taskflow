@@ -8,7 +8,8 @@ export async function GET() {
   if (!guard.ok) return guard.response;
 
   const users = await prisma.user.findMany({
-    where: { status: "ACTIVE" },
+    // Clients are not part of the team: they are never offered as an assignee.
+    where: { status: "ACTIVE", role: { not: "CLIENT" } },
     select: { id: true, email: true, name: true, avatarUrl: true, role: true },
     orderBy: [{ name: "asc" }, { email: "asc" }],
   });

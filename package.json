@@ -12,7 +12,10 @@
     "cf:next-build": "cross-env TASKFLOW_BUILD_TARGET=cloudflare next build --webpack",
     "cf:build": "npm run cf:next-build && opennextjs-cloudflare build --skipNextBuild",
     "cf:preview": "npm run cf:next-build && opennextjs-cloudflare build --skipNextBuild && opennextjs-cloudflare preview",
-    "cf:deploy": "npm run cf:next-build && opennextjs-cloudflare build --skipNextBuild && opennextjs-cloudflare deploy"
+    "cf:deploy": "npm run cf:next-build && opennextjs-cloudflare build --skipNextBuild && opennextjs-cloudflare deploy",
+    "agent:create": "node --import tsx --env-file-if-exists=.env.local scripts/create-agent.ts",
+    "test:unit": "node --import tsx --test src/lib/github/events.test.ts",
+    "agent:secrets": "node scripts/gen-agent-secrets.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.65",

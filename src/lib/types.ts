@@ -1,6 +1,6 @@
 export type TaskStatus = "BACKLOG" | "TODO" | "IN_PROGRESS" | "IN_REVIEW" | "DONE";
 export type TaskPriority = "URGENT" | "HIGH" | "MEDIUM" | "LOW" | "NONE";
-export type UserRole = "ADMIN" | "MEMBER";
+export type UserRole = "ADMIN" | "MEMBER" | "CLIENT";
 export type UserStatus = "PENDING" | "ACTIVE" | "REJECTED";
 
 export interface User {
@@ -8,6 +8,8 @@ export interface User {
   email: string;
   name: string | null;
   avatarUrl: string | null;
+  /** Present where the API selects it; used to spot a client's ticket. */
+  role?: UserRole;
 }
 
 /** The signed-in user, as handed from the server layout to the sidebar. */
@@ -260,6 +262,8 @@ export interface Comment {
   taskId: string;
   authorId: string;
   author: User;
+  /** Whether the ticket's client can read this comment. */
+  clientVisible?: boolean;
   createdAt: string;
   updatedAt: string;
 }

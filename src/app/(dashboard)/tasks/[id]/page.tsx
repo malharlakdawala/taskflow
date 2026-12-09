@@ -629,6 +629,7 @@ export default function TaskDetailPage() {
                 <CommentList
                   comments={task.comments}
                   taskId={task.id}
+                  clientTicket={task.createdBy?.role === "CLIENT"}
                   onCommentAdded={handleCommentAdded}
                   onCommentUpdated={handleCommentUpdated}
                 />

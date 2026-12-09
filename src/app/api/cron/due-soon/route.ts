@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { notifyDueSoon } from "@/lib/notifications/dispatch";
+import { rescueStuckTickets } from "@/lib/portal/triage";
 import { reportError } from "@/lib/report-error";
 
 /**
@@ -36,7 +37,13 @@ export async function GET(request: Request) {
 
   try {
     const result = await notifyDueSoon();
-    return NextResponse.json({ success: true, ...result });
+    // Same scheduled job also finishes any client ticket whose background
+    // routing was lost, so none sits unowned. See rescueStuckTickets.
+    const rescued = await rescueStuckTickets().catch((error) => {
+      reportError("cron.rescue", error);
+      return null;
+    });
+    return NextResponse.json({ success: true, ...result, rescued });
   } catch (error) {
     console.error("[cron] due-soon digest failed:", error);
     reportError("cron.due-soon", error);

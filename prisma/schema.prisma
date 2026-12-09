@@ -41,6 +41,22 @@ enum TaskPriority {
 enum UserRole {
   ADMIN
   MEMBER
+  /// An outside customer. Reaches only /portal: sees the tickets they raised in
+  /// projects they belong to, and the comments marked for them. Every other
+  /// route refuses them in requireMember, so a new route is closed by default.
+  CLIENT
+}
+
+/// A HUMAN signs in to the web app. An AGENT is a coding agent (Claude Code on
+/// the agent VM) that only ever acts through the MCP endpoint with its token —
+/// it has no web session, can never be an admin, and never reaches the vault.
+enum UserKind {
+  HUMAN
+  AGENT
+  /// Stands in for someone who reported an issue through the public form or
+  /// webhook and has no account. One per ticket; role CLIENT, a placeholder
+  /// address, and no way to sign in. Their real email lives on Task.reporterEmail.
+  GUEST
 }
 
 /// New sign-ups start PENDING and cannot read any data until an admin approves.
@@ -71,6 +87,7 @@ model User {
   name            String?
   avatarUrl       String?
   role            UserRole         @default(MEMBER)
+  kind            UserKind         @default(HUMAN)
   status          UserStatus       @default(PENDING)
   approvedAt      DateTime?       
   approvedById    String?         
@@ -93,6 +110,11 @@ model User {
   actedOn         Notification[]  @relation("NotificationActor")
   apiTokens       ApiToken[]
   invitationsSent Invitation[]     @relation("InvitationInvitedBy")
+  agentFor        ProjectAgentSettings[] @relation("AgentSettingsAgent")
+  escalationFor   ProjectAgentSettings[] @relation("AgentSettingsEscalation")
+  triages         TaskTriage[]     @relation("TriageBy")
+  triageVerdicts  TaskTriage[]     @relation("TriageVerdictBy")
+  agentRuns       AgentRun[]
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -113,6 +135,8 @@ model Invitation {
   email       String    @unique
   role        UserRole  @default(MEMBER)
   tokenHash   String    @unique
+  /// For a CLIENT invitation: the project they are being given a window onto.
+  projectId   String?
   invitedById String?  
   invitedBy   User?     @relation("InvitationInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
   expiresAt   DateTime 
@@ -149,6 +173,17 @@ model Project {
   /// Ordered stages the project's work is split into. Optional — a project
   /// with no phases behaves exactly as it always did.
   phases      Phase[]
+  agentSettings ProjectAgentSettings?
+  agentRuns   AgentRun[]
+  /// The key in this project's public report form and webhook URLs. Anyone who
+  /// holds it can submit tickets to this project, and nothing else. Null turns
+  /// intake off. Rotate it by generating a new one.
+  intakeKey   String?         @unique
+  /// Optionally part of a public report form that lets the reporter choose an
+  /// area (this project) from a list, labelled `intakeLabel` there.
+  intakeFormId String?
+  intakeForm  IntakeForm?     @relation(fields: [intakeFormId], references: [id], onDelete: SetNull)
+  intakeLabel String?
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 }
@@ -260,6 +295,14 @@ model Task {
   attachments   Attachment[]
   tags          TaskTag[]
   notifications Notification[]
+  triage        TaskTriage?
+  agentRuns     AgentRun[]
+  /// Set when the ticket came through the report form or webhook: who reported
+  /// it and how, and the private token in their status-page link.
+  source        String?
+  reporterName  String?
+  reporterEmail String?
+  statusToken   String?        @unique
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -275,6 +318,10 @@ model Task {
 model Comment {
   id            String         @id @default(uuid())
   content       Json
+  /// Whether the ticket's client can read it. Team comments default to
+  /// internal; a client's own comments and the status updates posted for them
+  /// are visible.
+  clientVisible Boolean        @default(false)
   taskId        String        
   task          Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
   authorId      String        
@@ -387,4 +434,186 @@ model TaskTag {
   tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
 
   @@unique([taskId, tagId], map: "TaskTag_taskId_tagId_key")
+}
+
+/* -------------------------------------------------------------------------- */
+/* Coding agent                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// How far a project lets its coding agent go. Each step only unlocks once the
+/// one before it has proven itself on real tickets.
+enum AgentMode {
+  /// Assigning a task to the agent does nothing.
+  OFF
+  /// Shadow mode: the agent triages and stops. A human does the work and
+  /// records whether they agreed with the triage.
+  TRIAGE_ONLY
+  /// Minor tasks get fixed and a PR opened; a human reviews and merges.
+  FIX
+  /// As FIX, and TaskFlow merges to the base branch when the merge policy passes.
+  AUTO_MERGE
+}
+
+/// The project's production database engine, so the agent can stand up a
+/// throwaway copy of the same engine to test against. Never a real database.
+enum AgentDatabase {
+  NONE
+  POSTGRES
+  MYSQL
+  SQLITE
+  D1
+  MONGODB
+}
+
+enum TriageSize {
+  MINOR
+  MEDIUM
+  MAJOR
+  /// Not actionable as written — the agent asked the reporter a question.
+  NEEDS_INFO
+}
+
+enum TriageType {
+  BUG
+  DESIGN
+  FEATURE
+  QA
+  SECURITY
+  OTHER
+}
+
+/// A human's judgement of a triage, recorded in shadow mode. The share of
+/// AGREE is the accuracy figure that earns a project its next AgentMode.
+enum TriageVerdict {
+  AGREE
+  DISAGREE
+}
+
+enum AgentRunStatus {
+  /// Created and handed to the dispatcher (n8n or the worker directly).
+  QUEUED
+  /// The worker picked it up and started Claude Code.
+  RUNNING
+  /// Triage finished and the run stopped there (shadow mode).
+  TRIAGED
+  /// The agent fixed the task and opened a pull request.
+  PR_OPENED
+  /// The agent judged the task medium/major and handed it to a human.
+  ESCALATED
+  /// The agent asked the reporter a question and stopped.
+  NEEDS_INFO
+  /// Something broke — dispatch, clone, Claude Code itself.
+  FAILED
+  /// The Claude subscription hit its usage limit; retry after it resets.
+  LIMIT_REACHED
+  TIMED_OUT
+  CANCELLED
+}
+
+/// One project's coding-agent configuration. A project without a row has no
+/// agent. Holds no secrets: credentials live on the agent VM, never here.
+model ProjectAgentSettings {
+  id               String        @id @default(uuid())
+  projectId        String        @unique
+  project          Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agentUserId      String       
+  agentUser        User          @relation("AgentSettingsAgent", fields: [agentUserId], references: [id], onDelete: Cascade)
+  mode             AgentMode     @default(OFF)
+  /// e.g. https://github.com/org/repo
+  repoUrl          String
+  /// The branch the agent starts from and opens PRs against. Never production.
+  baseBranch       String        @default("dev")
+  installCommand   String?
+  buildCommand     String?
+  testCommand      String?
+  lintCommand      String?
+  database         AgentDatabase @default(NONE)
+  dbSetupCommand   String?
+  dbSeedCommand    String?
+  /// Globs the agent must not change. A diff touching one is never auto-merged.
+  blockedPaths     Json          @default("[]")
+  /// Above this many changed lines a diff is never auto-merged.
+  maxDiffLines     Int           @default(200)
+  /// Who failed or escalated tasks go to. Null leaves them with the agent.
+  escalateToUserId String?      
+  escalateTo       User?         @relation("AgentSettingsEscalation", fields: [escalateToUserId], references: [id], onDelete: SetNull)
+  /// Free-form project notes handed to the agent with every task.
+  instructions     String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([agentUserId], map: "ProjectAgentSettings_agentUserId_idx")
+}
+
+/// The current triage of a task. Re-triaging replaces it; the run history in
+/// AgentRun keeps what happened over time.
+model TaskTriage {
+  id          String         @id @default(uuid())
+  taskId      String         @unique
+  task        Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  size        TriageSize
+  type        TriageType
+  /// 0..1, the agent's own confidence.
+  confidence  Float
+  reasoning   String
+  triagedById String?       
+  triagedBy   User?          @relation("TriageBy", fields: [triagedById], references: [id], onDelete: SetNull)
+  verdict     TriageVerdict?
+  verdictNote String?
+  verdictById String?       
+  verdictBy   User?          @relation("TriageVerdictBy", fields: [verdictById], references: [id], onDelete: SetNull)
+  verdictAt   DateTime?     
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}
+
+/// One attempt by the agent at one task, from dispatch to outcome. These rows
+/// are the metrics: time to triage, time to PR, solve rate, failure reasons.
+model AgentRun {
+  id            String         @id @default(uuid())
+  taskId        String        
+  task          Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  projectId     String        
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agentUserId   String        
+  agentUser     User           @relation(fields: [agentUserId], references: [id], onDelete: Cascade)
+  /// The project's mode when the run was dispatched.
+  mode          AgentMode
+  status        AgentRunStatus @default(QUEUED)
+  branch        String?
+  prUrl         String?
+  /// Set from GitHub webhooks (src/lib/github): the PR was merged into the base
+  /// branch, and the dev site then deployed that commit. A person verifies it
+  /// on the dev site before the client is told it is done.
+  mergeSha      String?
+  mergedAt      DateTime?
+  deployedAt    DateTime?
+  devUrl        String?
+  summary       String?
+  error         String?
+  /// Reported by the worker from Claude Code's output, when available.
+  costUsd       Float?
+  queuedAt      DateTime       @default(now())
+  startedAt     DateTime?     
+  finishedAt    DateTime?     
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([taskId], map: "AgentRun_taskId_idx")
+  @@index([agentUserId, status], map: "AgentRun_agentUserId_status_idx")
+  @@index([mergeSha], map: "AgentRun_mergeSha_idx")
+  @@index([projectId, queuedAt], map: "AgentRun_projectId_queuedAt_idx")
+}
+
+/// One public report form shared by several projects. The reporter picks an
+/// area from a dropdown (each area is a project, with its own repository and
+/// coding agent) and the ticket goes to that project. `key` in the URL is the
+/// only credential, and it can only file tickets into these projects.
+model IntakeForm {
+  id        String    @id @default(uuid())
+  title     String
+  key       String    @unique
+  projects  Project[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 }
