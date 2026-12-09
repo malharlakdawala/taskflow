@@ -68,7 +68,7 @@ Then:
 6. Run the lint, build and test commands that are set. Fix failures your change caused. If something was already failing before your change, note it and carry on.
 7. If the fix turns out bigger than MINOR (or would touch a blocked path), undo your changes (git checkout -- . && git checkout ${job.repo.baseBranch}), call set_triage again with the new size, and escalate as in step 2.
 8. Commit: "fix: <what you fixed> (TaskFlow ${shortId})". Push: git push -u origin ${branch}
-9. Open the pull request with gh pr create --base ${job.repo.baseBranch} --head ${branch}, with a title and a body covering: the problem, the change, the checks you ran, and the task link ${job.taskUrl}.
+9. Open the pull request with gh pr create --base ${job.repo.baseBranch} --head ${branch} --reviewer ${process.env.AGENT_PR_REVIEWERS || "arpit-coldocean"}, with a title and a body covering: the problem, the change, the checks you ran, and the task link ${job.taskUrl}.
 10. add_comment on the task (internal): a plain-language summary of what was wrong and what you changed, the checks you ran, and the PR link.
 11. update_task: status IN_REVIEW. TaskFlow tells the client it is being tested; do not add a client comment for that.
 Finish with status PR_OPENED.
