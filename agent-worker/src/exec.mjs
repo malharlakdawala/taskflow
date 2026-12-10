@@ -10,9 +10,9 @@ import { killTree } from "./kill.mjs";
  * though the child itself is done and its output is complete. So once the child
  * has exited, wait at most `exitGraceMs` for "close", then stop waiting.
  */
-export function exec(command, args, { cwd, input, timeoutMs = 60_000, exitGraceMs = 10_000 } = {}) {
+export function exec(command, args, { cwd, input, timeoutMs = 60_000, exitGraceMs = 10_000, shell = false } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, env: process.env, windowsHide: true });
+    const child = spawn(command, args, { cwd, env: process.env, windowsHide: true, shell });
     let stdout = "";
     let stderr = "";
     let timedOut = false;

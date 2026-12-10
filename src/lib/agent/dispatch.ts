@@ -28,7 +28,8 @@ export interface AgentJob {
   mode: "TRIAGE_ONLY" | "FIX" | "AUTO_MERGE";
   project: { id: string; name: string };
   agent: { email: string };
-  repo: { url: string; baseBranch: string };
+  /** installCommand lets the worker install and cache dependencies the way this project does; null means the lockfile's default. */
+  repo: { url: string; baseBranch: string; installCommand: string | null };
   /** Where the worker reports progress and the outcome. */
   callbackUrl: string;
   /** The TaskFlow MCP endpoint Claude Code connects to. */
@@ -102,7 +103,7 @@ export async function startAgentRun({
           id: true,
           name: true,
           agentSettings: {
-            select: { agentUserId: true, mode: true, repoUrl: true, baseBranch: true },
+            select: { agentUserId: true, mode: true, repoUrl: true, baseBranch: true, installCommand: true },
           },
         },
       },
@@ -170,7 +171,7 @@ export async function startAgentRun({
     mode: settings.mode,
     project: { id: task.project.id, name: task.project.name },
     agent: { email: agent.email },
-    repo: { url: settings.repoUrl, baseBranch: settings.baseBranch },
+    repo: { url: settings.repoUrl, baseBranch: settings.baseBranch, installCommand: settings.installCommand },
     callbackUrl: `${base}/api/agent/runs/${run.id}`,
     mcpUrl: `${base}/api/mcp`,
     attachments: task.attachments.map((a) => ({ id: a.id, filename: a.filename, mimeType: a.mimeType, size: a.fileSize })),

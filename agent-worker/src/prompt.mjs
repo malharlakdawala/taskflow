@@ -10,7 +10,9 @@
 /** The statuses Claude may end a run with. The worker enforces this list. */
 export const FINAL_STATUSES = ["TRIAGED", "PR_OPENED", "ESCALATED", "NEEDS_INFO", "FAILED"];
 
-export function buildPrompt(job, attachments = []) {
+export function buildPrompt(job, attachments = [], deps = { state: "off" }) {
+  // The worker installs dependencies before the agent starts, when it can.
+  const depsReady = deps.state === "restored" || deps.state === "installed";
   const shortId = job.taskId.slice(0, 8);
   const branch = `agent/task-${shortId}`;
   const triageOnly = job.mode === "TRIAGE_ONLY";
@@ -63,7 +65,7 @@ Then:
 # Step 3 — Fix (MINOR only)
 1. update_task: status IN_PROGRESS.
 2. git checkout -b ${branch}
-3. Run the install command from agent_settings, if any.
+3. ${depsReady ? "Dependencies are already installed in the clone by the worker. Do NOT run the install command again, unless you change package.json or the lockfile." : "Run the install command from agent_settings, if any (the worker could not prepare dependencies)."}
 4. If agent_settings.database.engine is not NONE, start a throwaway LOCAL database of that engine for this run only and run the setup and seed commands. If you cannot, skip the checks that need it and say so in your summary.
 5. Plan before you edit: write down (for your own use) the exact files and lines you will change, why this is the right place, and how you will know it worked. Read the surrounding code and the repo's existing conventions first. Prefer the root cause over a workaround; avoid !important, duplicated rules, copy-pasted blocks and unrelated tidying.
 6. Measure before: on the untouched code, run the lint, build, typecheck and test commands that are set (and the repository's own scripts for them in package.json if none are set), one at a time. Note anything already failing so you can tell it from your own breakage. Do not edit any file until this step is done. If you edited too early, git stash, measure, then git stash pop.

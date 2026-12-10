@@ -22,6 +22,8 @@ import { timingSafeEqual } from "node:crypto";
 import { buildPrompt } from "./prompt.mjs";
 import { parseClaudeOutput } from "./result.mjs";
 import { exec } from "./exec.mjs";
+import { prepareDependencies } from "./deps.mjs";
+import { fileURLToPath } from "node:url";
 
 const config = {
   port: Number(process.env.PORT ?? 8787),
@@ -37,6 +39,8 @@ const config = {
   claudeBin: process.env.CLAUDE_BIN ?? "claude",
   claudeModel: process.env.CLAUDE_MODEL?.trim() || null,
   timeoutMs: Number(process.env.JOB_TIMEOUT_MINUTES ?? 30) * 60_000,
+  /** Installed dependencies, kept between runs (see deps.mjs). Set AGENT_DEPS_CACHE=off to disable. */
+  depsCacheDir: process.env.AGENT_DEPS_CACHE === "off" ? null : process.env.AGENT_DEPS_CACHE_DIR ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".cache", "deps"),
 };
 
 /**
@@ -203,6 +207,19 @@ async function runJob(job) {
     await exec("git", ["config", "user.name", `TaskFlow agent (${job.project.name})`], { cwd: repoDir });
     await exec("git", ["config", "user.email", job.agent.email], { cwd: repoDir });
 
+    // Dependencies first, by the worker, so a repeat run restores them in seconds
+    // instead of reinstalling. Never fatal: on any failure the agent installs for itself.
+    const deps = config.depsCacheDir
+      ? await prepareDependencies({
+          repoDir,
+          repoUrl: job.repo.url,
+          installCommand: job.repo.installCommand,
+          cacheDir: config.depsCacheDir,
+          log: (message) => console.log(`[worker] run ${job.runId}: ${message}`),
+        })
+      : { state: "off", ms: 0, detail: "" };
+    console.log(`[worker] run ${job.runId}: dependencies ${deps.state} in ${Math.round(deps.ms / 1000)}s${deps.detail && deps.state === "failed" ? `: ${deps.detail}` : ""}`);
+
     await writeFile(
       mcpConfigPath,
       JSON.stringify({
@@ -242,7 +259,7 @@ async function runJob(job) {
     // The prompt goes in on stdin: no shell quoting, no length limits.
     const run = await exec(config.claudeBin, args, {
       cwd: repoDir,
-      input: buildPrompt(job, saved.map((file) => ({ ...file, path: path.join(attachmentsDir, file.name) }))),
+      input: buildPrompt(job, saved.map((file) => ({ ...file, path: path.join(attachmentsDir, file.name) })), deps),
       timeoutMs: config.timeoutMs,
     });
 
