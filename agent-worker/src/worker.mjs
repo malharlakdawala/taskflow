@@ -22,6 +22,7 @@ import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { buildPrompt } from "./prompt.mjs";
 import { parseClaudeOutput } from "./result.mjs";
+import { killTree } from "./kill.mjs";
 
 const config = {
   port: Number(process.env.PORT ?? 8787),
@@ -256,7 +257,8 @@ async function runJob(job) {
     console.log(`[worker] run ${job.runId}: ${outcome.status}`);
     await report(job.runId, outcome);
   } finally {
-    await rm(root, { recursive: true, force: true }).catch(() => {});
+    // Retries: on Windows a just-killed process can hold a file for a moment.
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {});
   }
 }
 
@@ -344,21 +346,34 @@ function exec(command, args, { cwd, input, timeoutMs = 60_000 } = {}) {
     let stderr = "";
     let timedOut = false;
 
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGTERM");
-      setTimeout(() => child.kill("SIGKILL"), 10_000).unref();
+      killTree(child);
+      setTimeout(() => killTree(child, { force: true }), 10_000).unref();
+      // Last resort: if something outside the tree still holds the pipes,
+      // "close" never comes. Stop waiting rather than hang the queue.
+      setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        finish({ code: child.exitCode ?? -1, stdout, stderr, timedOut });
+      }, 20_000).unref();
     }, timeoutMs);
 
     child.stdout.on("data", (chunk) => (stdout += chunk));
     child.stderr.on("data", (chunk) => (stderr += chunk));
     child.on("error", (error) => {
-      clearTimeout(timer);
-      resolve({ code: -1, stdout, stderr: stderr + String(error), timedOut });
+      finish({ code: -1, stdout, stderr: stderr + String(error), timedOut });
     });
     child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? -1, stdout, stderr, timedOut });
+      finish({ code: code ?? -1, stdout, stderr, timedOut });
     });
 
     if (input !== undefined) child.stdin.end(input);
