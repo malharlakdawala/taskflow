@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { slackNotify } from "@/lib/slack/notify";
+import { notifyClientOfHandover } from "@/lib/portal/updates";
 import { sanitizeOrNull } from "@/lib/sanitize";
 import { toRichHtml } from "@/lib/rich-text";
 import {
@@ -144,6 +145,8 @@ export async function applyRunReport(runId: string, report: RunReport): Promise<
       previousAssigneeId: run.agentUserId,
       actorId,
     });
+    // Posted as the agent, like the other automatic updates: it must not read as words a teammate wrote.
+    await notifyClientOfHandover({ taskId: run.taskId, runStatus: report.status, authorId: actorId });
   }
 
   await slackForReport(run.taskId, run.status, report);

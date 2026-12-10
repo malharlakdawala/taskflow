@@ -8,6 +8,7 @@ import { toPlainText } from "@/lib/utils";
 import { reportError } from "@/lib/report-error";
 import type { TaskStatus } from "@/generated/prisma/enums";
 import { textToHtml } from "@/lib/portal/access";
+import { handoverTextFor } from "@/lib/portal/messages";
 
 /**
  * Updates addressed to a ticket's client.
@@ -123,6 +124,32 @@ export async function notifyClientOfComment({
   }
 }
 
+
+/**
+ * Tells the client who raised a ticket that a person now has it, after the
+ * agent hands it over. Silent for tickets a teammate created, and for a message
+ * identical to the last one the client saw. Never throws.
+ */
+export async function notifyClientOfHandover({ taskId, runStatus, authorId }: { taskId: string; runStatus: string; authorId: string }): Promise<void> {
+  try {
+    const text = handoverTextFor(runStatus);
+    if (!text) return;
+    const task = await prisma.task.findUnique({ where: { id: taskId }, select: { createdBy: { select: { role: true } } } });
+    if (task?.createdBy?.role !== "CLIENT") return;
+
+    const last = await prisma.comment.findFirst({
+      where: { taskId, clientVisible: true },
+      orderBy: { createdAt: "desc" },
+      select: { content: true },
+    });
+    if (typeof last?.content === "string" && last.content === textToHtml(text)) return;
+
+    await postClientUpdate({ taskId, authorId, text });
+  } catch (error) {
+    console.error("[portal] handover update failed:", error);
+    reportError("portal.handover", error);
+  }
+}
 
 /**
  * Tells a ticket's client that it has moved, when they raised it. Reads the
