@@ -4,6 +4,10 @@
 	// Not the generated .open-next/worker.js directly: custom-worker.ts wraps it
 	// to add the scheduled() export the Cron Trigger below needs.
 	"main": "custom-worker.ts",
+	// esbuild's keep_names wraps functions in __name(...). next-themes turns its
+	// theme function into an inline <script> with toString(), and the browser
+	// has no __name, so the script threw and dark mode flashed light first.
+	"keep_names": false,
 	"compatibility_date": "2026-11-05",
 	"compatibility_flags": [
 		"nodejs_compat",
