@@ -15,14 +15,13 @@
  */
 
 import http from "node:http";
-import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { buildPrompt } from "./prompt.mjs";
 import { parseClaudeOutput } from "./result.mjs";
-import { killTree } from "./kill.mjs";
+import { exec } from "./exec.mjs";
 
 const config = {
   port: Number(process.env.PORT ?? 8787),
@@ -58,6 +57,8 @@ const ALLOWED_TOOLS = (
     "Bash(git log:*)",
     "Bash(git show:*)",
     "Bash(git branch:*)",
+    // Lets the agent measure the untouched code after it has started editing.
+    "Bash(git stash:*)",
     "Bash(git checkout:*)",
     "Bash(git switch:*)",
     "Bash(git add:*)",
@@ -246,6 +247,7 @@ async function runJob(job) {
     });
 
     if (run.timedOut) {
+      console.log(`[worker] run ${job.runId}: TIMED_OUT after ${config.timeoutMs / 60_000} minutes`);
       await report(job.runId, {
         status: "TIMED_OUT",
         error: `Stopped after ${config.timeoutMs / 60_000} minutes.`,
@@ -337,48 +339,6 @@ async function taskflow(method, pathname, body) {
   } catch (error) {
     return { ok: false, status: 0, body: String(error) };
   }
-}
-
-function exec(command, args, { cwd, input, timeoutMs = 60_000 } = {}) {
-  return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, env: process.env, windowsHide: true });
-    let stdout = "";
-    let stderr = "";
-    let timedOut = false;
-
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(result);
-    };
-
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killTree(child);
-      setTimeout(() => killTree(child, { force: true }), 10_000).unref();
-      // Last resort: if something outside the tree still holds the pipes,
-      // "close" never comes. Stop waiting rather than hang the queue.
-      setTimeout(() => {
-        child.stdout.destroy();
-        child.stderr.destroy();
-        finish({ code: child.exitCode ?? -1, stdout, stderr, timedOut });
-      }, 20_000).unref();
-    }, timeoutMs);
-
-    child.stdout.on("data", (chunk) => (stdout += chunk));
-    child.stderr.on("data", (chunk) => (stderr += chunk));
-    child.on("error", (error) => {
-      finish({ code: -1, stdout, stderr: stderr + String(error), timedOut });
-    });
-    child.on("close", (code) => {
-      finish({ code: code ?? -1, stdout, stderr, timedOut });
-    });
-
-    if (input !== undefined) child.stdin.end(input);
-    else child.stdin.end();
-  });
 }
 
 /* -------------------------------------------------------------------------- */

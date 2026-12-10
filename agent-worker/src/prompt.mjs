@@ -28,6 +28,7 @@ Project mode: ${job.mode}.
 - Never merge a pull request, never push to "${job.repo.baseBranch}" or any branch but your own, never force-push, never delete branches.
 - Never connect to an existing or remote database. Never read or print secrets, .env files or credentials.
 - Do not change dependencies, lockfiles, CI configuration, or anything matching the project's blocked paths.
+- Run every command in the foreground and wait for it, with a long timeout for installs and builds. Never start background jobs, watch loops or servers you leave running: this run only ends when everything you started has ended. If you need a dev server to look at a page, stop it before you finish.
 
 ${
   attachments.length
@@ -65,7 +66,8 @@ Then:
 3. Run the install command from agent_settings, if any.
 4. If agent_settings.database.engine is not NONE, start a throwaway LOCAL database of that engine for this run only and run the setup and seed commands. If you cannot, skip the checks that need it and say so in your summary.
 5. Plan before you edit: write down (for your own use) the exact files and lines you will change, why this is the right place, and how you will know it worked. Read the surrounding code and the repo's existing conventions first. Prefer the root cause over a workaround; avoid !important, duplicated rules, copy-pasted blocks and unrelated tidying.
-6. Measure before: run the lint, build and test commands that are set, and note anything already failing so you can tell it from your own breakage.
+6. Measure before: on the untouched code, run the lint, build, typecheck and test commands that are set (and the repository's own scripts for them in package.json if none are set), one at a time. Note anything already failing so you can tell it from your own breakage. Do not edit any file until this step is done. If you edited too early, git stash, measure, then git stash pop.
+   If a check fails only because files are missing that the toolchain generates (for example Next.js route types such as PageProps, which "npx next typegen" creates, or a generated Prisma client), generate them and run the check again. Never commit generated files the repository ignores.
 7. Execute: make the smallest clean change, in the repository's existing style, readable by the next developer. Add or update a test when it is practical.
 8. Measure after: run the same commands again and compare. Fix failures your change caused. If you can render the page (a dev server or a screenshot tool is available), check the change visually; if you cannot, say so plainly. Look at your own diff (git diff) as a reviewer would, and remove anything that is not needed.
 9. If the fix turns out bigger than MINOR (or would touch a blocked path), undo your changes (git checkout -- . && git checkout ${job.repo.baseBranch}), call set_triage again with the new size, and escalate as in step 2.
