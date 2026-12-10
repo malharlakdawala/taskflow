@@ -5,10 +5,13 @@ import { Check, Copy, Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { notify } from "@/lib/notify";
+import type { AreaAgent } from "@/lib/agent/area-settings";
+import { AreaAgentPanel, type Account } from "@/components/settings/area-agent";
 
-interface Area { projectId: string; name: string; label: string }
+interface Area { projectId: string; name: string; label: string; agent: AreaAgent | null }
 interface Form { id: string; title: string; formUrl: string; webhookUrl: string; areas: Area[] }
 interface FreeProject { id: string; name: string }
+interface Listing { forms: Form[]; availableProjects: FreeProject[]; agents: Account[]; people: Account[] }
 
 /**
  * Settings → Report forms (admin).
@@ -21,13 +24,17 @@ interface FreeProject { id: string; name: string }
 export function ReportForms() {
   const [forms, setForms] = useState<Form[] | null>(null);
   const [free, setFree] = useState<FreeProject[]>([]);
+  const [agents, setAgents] = useState<Account[]>([]);
+  const [people, setPeople] = useState<Account[]>([]);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const apply = useCallback((body: { forms: Form[]; availableProjects: FreeProject[] } | null) => {
+  const apply = useCallback((body: Listing | null) => {
     if (!body) return;
     setForms(body.forms);
     setFree(body.availableProjects);
+    setAgents(body.agents ?? []);
+    setPeople(body.people ?? []);
   }, []);
 
   /** Reloads after a change. */
@@ -70,7 +77,7 @@ export function ReportForms() {
       </p>
 
       {forms.map((form) => (
-        <FormCard key={form.id} form={form} free={free} onChanged={load} />
+        <FormCard key={form.id} form={form} free={free} agents={agents} people={people} onChanged={load} />
       ))}
 
       <form onSubmit={create} className="flex gap-2">
@@ -84,7 +91,7 @@ export function ReportForms() {
   );
 }
 
-function FormCard({ form, free, onChanged }: { form: Form; free: FreeProject[]; onChanged: () => void }) {
+function FormCard({ form, free, agents, people, onChanged }: { form: Form; free: FreeProject[]; agents: Account[]; people: Account[]; onChanged: () => void }) {
   // Every project this form could offer: its current areas plus any not yet in a form.
   const options: { id: string; name: string }[] = [
     ...form.areas.map((a) => ({ id: a.projectId, name: a.name })),
@@ -131,8 +138,11 @@ function FormCard({ form, free, onChanged }: { form: Form; free: FreeProject[]; 
         {options.length === 0 && <p className="text-xs text-muted-foreground">No projects available. Create a project first.</p>}
         {options.map((option) => {
           const on = option.id in selected;
+          // The agent panel appears once the area is saved on the form: it needs a real project.
+          const saved = form.areas.find((a) => a.projectId === option.id);
           return (
-            <div key={option.id} className="flex items-center gap-2">
+            <div key={option.id} className="space-y-1.5">
+            <div className="flex items-center gap-2">
               <label className="flex w-48 items-center gap-2 text-sm">
                 <input
                   type="checkbox"
@@ -155,6 +165,18 @@ function FormCard({ form, free, onChanged }: { form: Form; free: FreeProject[]; 
                   className="h-7 text-xs"
                 />
               )}
+            </div>
+            {saved && (
+              <AreaAgentPanel
+                projectId={option.id}
+                name={option.name}
+                current={saved.agent}
+                siblings={form.areas.filter((a) => a.projectId !== option.id).map((a) => ({ projectId: a.projectId, name: a.name, agent: a.agent }))}
+                agents={agents}
+                people={people}
+                onSaved={onChanged}
+              />
+            )}
             </div>
           );
         })}

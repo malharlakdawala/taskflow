@@ -63,6 +63,9 @@ const settingsSchema = z.object({
   maxDiffLines: z.number().int().min(1).max(10_000).default(200),
   escalateToEmail: z.email().nullish(),
   instructions: z.string().trim().max(20_000).nullish().transform((v) => v || null),
+}).refine((value) => value.mode === "OFF" || value.mode === "TRIAGE_ONLY" || !/^(main|master|production|prod)$/i.test(value.baseBranch), {
+  message: "A fixing agent must work against a dev branch, not production",
+  path: ["baseBranch"],
 });
 
 const notFound = () => NextResponse.json({ error: "Project not found" }, { status: 404 });
