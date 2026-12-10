@@ -5,6 +5,7 @@ import { textToHtml } from "@/lib/portal/access";
 import { postClientUpdate } from "@/lib/portal/updates";
 import { notifyCommentAdded } from "@/lib/notifications/dispatch";
 import { classify, repoKey } from "@/lib/github/events";
+import { slackNotify } from "@/lib/slack/notify";
 
 /**
  * Applies a GitHub webhook to the agent run it belongs to.
@@ -42,6 +43,7 @@ export async function handleGithubEvent(event: string | null, payload: unknown):
 
     await prisma.agentRun.update({ where: { id: run.id }, data: { mergedAt: new Date(), mergeSha: action.mergeSha } });
     await teamNote(task.id, settings.agentUserId, `The pull request was merged into ${settings.baseBranch}: ${action.prUrl}\nWaiting for the dev site to deploy it.`);
+    await slackNotify(task.id, "merged", { prUrl: action.prUrl });
     return { handled: true, detail: "merge recorded" };
   }
 
@@ -69,6 +71,7 @@ export async function handleGithubEvent(event: string | null, payload: unknown):
     authorId: settings.agentUserId,
     text: "The fix is now on our test site and our team is checking it before it goes live. We will tell you as soon as it is done.",
   });
+  await slackNotify(run.taskId, "deployed", { devUrl: action.url });
   return { handled: true, detail: "deployment recorded" };
 }
 

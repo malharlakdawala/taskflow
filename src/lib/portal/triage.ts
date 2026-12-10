@@ -9,6 +9,7 @@ import { notifyTaskAssigned } from "@/lib/notifications/dispatch";
 import { notifyClientOfComment } from "@/lib/portal/updates";
 import { textToHtml } from "@/lib/portal/access";
 import { startAgentRun } from "@/lib/agent/dispatch";
+import { slackNotify } from "@/lib/slack/notify";
 import { reportError } from "@/lib/report-error";
 
 /**
@@ -142,6 +143,7 @@ export async function routeNewTicket(taskId: string): Promise<void> {
         clientVisible: true,
       },
     });
+    await slackNotify(taskId, "reported");
   } catch (error) {
     console.error("[portal] routeNewTicket failed:", error);
     reportError("portal.route", error);

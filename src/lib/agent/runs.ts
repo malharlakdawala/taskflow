@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { slackNotify } from "@/lib/slack/notify";
 import { sanitizeOrNull } from "@/lib/sanitize";
 import { toRichHtml } from "@/lib/rich-text";
 import {
@@ -145,7 +146,30 @@ export async function applyRunReport(runId: string, report: RunReport): Promise<
     });
   }
 
+  await slackForReport(run.taskId, run.status, report);
   return { ok: true, status: report.status };
+}
+
+/** The Slack update for what the agent just reported, if it is one worth a message. */
+async function slackForReport(taskId: string, before: AgentRunStatus, report: RunReport): Promise<void> {
+  switch (report.status) {
+    case "RUNNING":
+      if (before !== "RUNNING") await slackNotify(taskId, "working");
+      return;
+    case "PR_OPENED":
+      return slackNotify(taskId, "pr_opened", { prUrl: report.prUrl, detail: report.summary });
+    case "TRIAGED":
+    case "ESCALATED":
+      return slackNotify(taskId, "handed_over", { detail: report.summary });
+    case "NEEDS_INFO":
+      return slackNotify(taskId, "needs_info", { detail: report.summary });
+    case "FAILED":
+    case "TIMED_OUT":
+    case "LIMIT_REACHED":
+      return slackNotify(taskId, "failed", { detail: report.error ?? report.summary });
+    default:
+      return;
+  }
 }
 
 /** A comment for outcomes where the worker, not Claude, knows what happened. */

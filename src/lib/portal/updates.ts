@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import { slackNotify } from "@/lib/slack/notify";
 import { appUrl, isEmailConfigured, sendEmail } from "@/lib/email/client";
 import { commentAddedEmail } from "@/lib/email/templates";
 import { toPlainText } from "@/lib/utils";
@@ -143,6 +144,7 @@ export async function notifyClientOfStatus({
     });
     if (!task || task.createdBy?.role !== "CLIENT" || task.createdBy.id === actorId) return;
 
+    if (task.status === "DONE") await slackNotify(taskId, "done");
     const text = statusUpdateText(task.status);
     if (!text) return;
 
