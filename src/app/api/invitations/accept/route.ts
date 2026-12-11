@@ -41,6 +41,7 @@ export async function POST(request: Request) {
       id: true,
       email: true,
       role: true,
+      projectId: true,
       expiresAt: true,
       acceptedAt: true,
       invitedById: true,
@@ -81,7 +82,11 @@ export async function POST(request: Request) {
 
   // Being invited as a member should never cost an existing admin their role.
   const role =
-    invitation.role === "ADMIN" || user.role === "ADMIN" ? "ADMIN" : "MEMBER";
+    user.role === "ADMIN" || invitation.role === "ADMIN"
+      ? "ADMIN"
+      : invitation.role === "CLIENT"
+        ? "CLIENT"
+        : "MEMBER";
 
   // Activating the member and using up the invitation happen together or not
   // at all (see src/lib/d1-batch.ts for why this isn't prisma.$transaction).
@@ -92,6 +97,16 @@ export async function POST(request: Request) {
       sql: `UPDATE "User" SET "status" = 'ACTIVE', "role" = ?, "approvedAt" = ?, "approvedById" = ?, "updatedAt" = ? WHERE "id" = ?`,
       params: [role, now, invitation.invitedById, now, user.id],
     },
+    // A client gets read access to the one project they were invited to. Their
+    // tickets are filtered by who raised them, so VIEWER is all the roster needs.
+    ...(role === "CLIENT" && invitation.projectId
+      ? [
+          {
+            sql: `INSERT OR IGNORE INTO "ProjectMember" ("id", "projectId", "userId", "role", "createdAt") VALUES (?, ?, ?, 'VIEWER', ?)`,
+            params: [crypto.randomUUID(), invitation.projectId, user.id, now],
+          },
+        ]
+      : []),
     {
       sql: `UPDATE "Invitation" SET "acceptedAt" = ?, "updatedAt" = ? WHERE "id" = ?`,
       params: [now, now, invitation.id],

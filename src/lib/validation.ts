@@ -188,7 +188,9 @@ export const createInvitationsSchema = z.object({
       MAX_INVITES_PER_REQUEST,
       `${MAX_INVITES_PER_REQUEST} addresses at a time is the limit`
     ),
-  role: z.enum(["ADMIN", "MEMBER"]).default("MEMBER"),
+  role: z.enum(["ADMIN", "MEMBER", "CLIENT"]).default("MEMBER"),
+  /** Required for CLIENT: the project they get a window onto. */
+  projectId: z.uuid().optional(),
 });
 
 /** The token comes from the link, so it is opaque — length is all we can check. */
@@ -214,6 +216,8 @@ export const updateCommentSchema = z.object({
 
 export const createCommentSchema = z.object({
   content: z.string().trim().min(1, "Comment cannot be empty").max(100_000),
+  /** Also show this comment to the ticket's client. Team comments default to internal. */
+  clientVisible: z.boolean().optional(),
 });
 
 /**

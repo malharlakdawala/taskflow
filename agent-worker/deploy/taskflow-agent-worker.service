@@ -1,0 +1,25 @@
+[Unit]
+Description=TaskFlow coding agent worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=taskflow-agent
+WorkingDirectory=/opt/taskflow-agent-worker
+EnvironmentFile=/opt/taskflow-agent-worker/.env
+ExecStart=/usr/bin/node /opt/taskflow-agent-worker/src/worker.mjs
+Restart=always
+RestartSec=5
+
+# The worker runs commands from client-written tickets, so box it in.
+NoNewPrivileges=true
+PrivateTmp=false
+ProtectSystem=full
+ProtectHome=false
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

@@ -64,7 +64,10 @@ const nextConfig: NextConfig = {
 // .dev.vars. Dev server only: `next build` doesn't need the local proxy.
 export default function config(phase: string): NextConfig {
   if (phase === PHASE_DEVELOPMENT_SERVER) {
-    initOpenNextCloudflareForDev();
+    // TASKFLOW_WRANGLER_CONFIG points the dev server at another wrangler file,
+    // e.g. wrangler.demo.jsonc for the separate demo database.
+    const configPath = process.env.TASKFLOW_WRANGLER_CONFIG;
+    initOpenNextCloudflareForDev(configPath ? { configPath } : undefined);
   }
   return nextConfig;
 }

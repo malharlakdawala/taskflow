@@ -32,26 +32,32 @@ interface Env {
 export default {
   fetch: openNextWorker.fetch,
 
-  async scheduled(_event, env: Env, ctx) {
-    ctx.waitUntil(runDueSoonDigest(env, ctx));
+  async scheduled(event, env: Env, ctx) {
+    // Two schedules share this handler: the frequent one reads Devin sessions,
+    // the daily one sends the digest.
+    const path = event.cron === AGENT_POLL_CRON ? "/api/cron/agent-poll" : "/api/cron/due-soon";
+    ctx.waitUntil(runCron(path, env, ctx));
   },
 } satisfies ExportedHandler<Env>;
 
-async function runDueSoonDigest(env: Env, ctx: ExecutionContext) {
+/** Must match the second entry in wrangler.jsonc's triggers. */
+const AGENT_POLL_CRON = "*/2 * * * *";
+
+async function runCron(path: string, env: Env, ctx: ExecutionContext) {
   const baseUrl = env.NEXT_PUBLIC_APP_URL;
   if (!baseUrl) {
-    console.error("[cron] NEXT_PUBLIC_APP_URL is not set; cannot run the due-soon digest.");
+    console.error(`[cron] NEXT_PUBLIC_APP_URL is not set; cannot run ${path}.`);
     return;
   }
 
-  const request = new Request(new URL("/api/cron/due-soon", baseUrl), {
+  const request = new Request(new URL(path, baseUrl), {
     headers: { Authorization: `Bearer ${env.CRON_SECRET ?? ""}` },
   });
 
   const response = await openNextWorker.fetch(request, env, ctx);
 
   if (!response.ok) {
-    console.error(`[cron] due-soon digest returned ${response.status}`);
+    console.error(`[cron] ${path} returned ${response.status}`);
   }
 }
 
