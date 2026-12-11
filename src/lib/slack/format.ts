@@ -47,7 +47,7 @@ export function clip(text: string | null | undefined, max = 300): string {
 
 const HEADLINE: Record<SlackKind, string> = {
   reported: "New issue reported",
-  working: "Claude is working on it",
+  working: "The agent is working on it",
   pr_opened: "Pull request ready for your review",
   handed_over: "Handed over to a person",
   needs_info: "Waiting for the reporter's answer",

@@ -5,9 +5,12 @@
  */
 
 export type AgentMode = "OFF" | "TRIAGE_ONLY" | "FIX" | "AUTO_MERGE";
+export type AgentEngine = "CLAUDE_WORKER" | "DEVIN";
 
 export interface AreaAgent {
   mode: AgentMode;
+  /** Who does the work: our Claude worker on the VM, or Devin through its API. */
+  engine: AgentEngine;
   repoUrl: string;
   baseBranch: string;
   installCommand: string;
@@ -25,6 +28,7 @@ export interface AreaAgent {
 export function blankAgent(defaults: { agentEmail?: string; escalateToEmail?: string } = {}): AreaAgent {
   return {
     mode: "TRIAGE_ONLY",
+    engine: "DEVIN",
     repoUrl: "",
     baseBranch: "dev",
     installCommand: "",
@@ -69,6 +73,7 @@ export function toRequest(draft: AreaAgent) {
   return {
     agentEmail: draft.agentEmail.trim(),
     mode: draft.mode,
+    engine: draft.engine,
     repoUrl: draft.repoUrl.trim(),
     baseBranch: draft.baseBranch.trim(),
     installCommand: text(draft.installCommand),

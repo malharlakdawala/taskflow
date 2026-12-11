@@ -36,6 +36,12 @@ test("fixing against a production branch is refused, watching it is fine", () =>
   assert.equal(draftProblem({ ...mld, baseBranch: "main", mode: "TRIAGE_ONLY" }), null);
 });
 
+test("a new area defaults to Devin, and the engine is part of the request and of a copy", () => {
+  assert.equal(blankAgent().engine, "DEVIN");
+  assert.equal(toRequest({ ...mld, engine: "CLAUDE_WORKER" }).engine, "CLAUDE_WORKER");
+  assert.equal(inheritFrom({ ...mld, engine: "CLAUDE_WORKER" }).engine, "CLAUDE_WORKER");
+});
+
 test("the request trims text and turns blanks into null", () => {
   const body = toRequest({ ...mld, repoUrl: " https://github.com/acme/products ", testCommand: "  ", escalateToEmail: "" });
   assert.equal(body.repoUrl, "https://github.com/acme/products");

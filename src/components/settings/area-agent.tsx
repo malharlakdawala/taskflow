@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { notify } from "@/lib/notify";
-import { blankAgent, draftProblem, inheritFrom, toRequest, type AgentMode, type AreaAgent } from "@/lib/agent/area-settings";
+import { blankAgent, draftProblem, inheritFrom, toRequest, type AgentEngine, type AgentMode, type AreaAgent } from "@/lib/agent/area-settings";
 
 export interface Account { email: string; name: string | null }
 export interface AreaOption { projectId: string; name: string; agent: AreaAgent | null }
@@ -16,6 +16,11 @@ const MODES: { value: AgentMode; label: string; hint: string }[] = [
   { value: "TRIAGE_ONLY", label: "Triage only", hint: "The agent reads the report, labels it and hands it over. It never changes code." },
   { value: "FIX", label: "Fix", hint: "Small, safe fixes become a pull request for a person to approve. Anything else is handed over." },
   { value: "AUTO_MERGE", label: "Fix and merge", hint: "Like Fix, but safe changes may merge without waiting. Use only once Fix has been reliable." },
+];
+
+const ENGINES: { value: AgentEngine; label: string; hint: string }[] = [
+  { value: "DEVIN", label: "Devin (hosted agent)", hint: "Devin works in its own sandbox through its API. It needs access to this repository in Devin's GitHub connection." },
+  { value: "CLAUDE_WORKER", label: "Claude agent on our VM", hint: "Our own worker runs Claude Code on the agent VM, using the credentials set up there." },
 ];
 
 const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
@@ -119,6 +124,14 @@ export function AreaAgentPanel({
 
           {draft.mode !== "OFF" && (
             <>
+              <label className="block text-xs">
+                <span className="mb-1 block font-medium">Who does the work</span>
+                <select className={selectClass} value={draft.engine} onChange={(event) => set("engine", event.target.value as AgentEngine)}>
+                  {ENGINES.map((e) => <option key={e.value} value={e.value}>{e.label}</option>)}
+                </select>
+                <span className="mt-1 block text-muted-foreground">{ENGINES.find((e) => e.value === draft.engine)?.hint}</span>
+              </label>
+
               <div className="grid gap-2 sm:grid-cols-[2fr_1fr]">
                 <label className="block text-xs">
                   <span className="mb-1 block font-medium">GitHub repository</span>

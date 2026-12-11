@@ -52,13 +52,16 @@ test("merged pull request becomes a merged action", () => {
   assert.equal(action.repo, "acme/shop");
   assert.equal(action.baseRef, "dev");
   assert.equal(action.mergeSha, "abcdef1234567890");
-  assert.equal(action.task.taskId, TASK);
+  assert.equal(action.task?.taskId, TASK);
 });
 
 test("closed-without-merge, other actions and non-agent PRs are ignored", () => {
   assert.equal(classify("pull_request", merged({ merged: false })).kind, "ignore");
   assert.equal(classify("pull_request", { ...merged(), action: "opened" }).kind, "ignore");
-  assert.equal(classify("pull_request", merged({ head: { ref: "feature/x" }, body: "" })).kind, "ignore");
+  // A PR that names no ticket is not ignored here: the handler matches its URL to a run (a hosted agent may name its branch its own way).
+  const unnamed = classify("pull_request", merged({ head: { ref: "devin/123-fix" }, body: "" }));
+  assert.equal(unnamed.kind === "merged" && unnamed.task, null);
+  assert.equal(unnamed.kind === "merged" && unnamed.prUrl, "https://github.com/Acme/Shop/pull/7");
   assert.equal(classify("pull_request", merged({ merge_commit_sha: null })).kind, "ignore");
   assert.equal(classify("push", {}).kind, "ignore");
   assert.equal(classify("pull_request", { action: "closed" }).kind, "ignore");

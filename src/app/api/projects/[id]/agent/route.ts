@@ -19,6 +19,7 @@ import { formatZodError } from "@/lib/validation";
 
 const SETTINGS_SELECT = {
   mode: true,
+  engine: true,
   repoUrl: true,
   baseBranch: true,
   installCommand: true,
@@ -46,6 +47,7 @@ const optionalText = z
 const settingsSchema = z.object({
   agentEmail: z.email(),
   mode: z.enum(["OFF", "TRIAGE_ONLY", "FIX", "AUTO_MERGE"]).default("TRIAGE_ONLY"),
+  engine: z.enum(["CLAUDE_WORKER", "DEVIN"]).default("CLAUDE_WORKER"),
   repoUrl: z
     .url()
     .refine((value) => /^https:\/\/github\.com\/[^/]+\/[^/]+?(\.git)?\/?$/.test(value), {

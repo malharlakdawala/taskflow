@@ -440,6 +440,14 @@ model TaskTag {
 /* Coding agent                                                                */
 /* -------------------------------------------------------------------------- */
 
+/// What does the work when a ticket is handed to a project's agent.
+enum AgentEngine {
+  /// The Claude Code worker on our own VM (agent-worker/).
+  CLAUDE_WORKER
+  /// Devin, through its API: a hosted agent with its own sandbox and billing.
+  DEVIN
+}
+
 /// How far a project lets its coding agent go. Each step only unlocks once the
 /// one before it has proven itself on real tickets.
 enum AgentMode {
@@ -519,6 +527,7 @@ model ProjectAgentSettings {
   agentUserId      String       
   agentUser        User          @relation("AgentSettingsAgent", fields: [agentUserId], references: [id], onDelete: Cascade)
   mode             AgentMode     @default(OFF)
+  engine           AgentEngine   @default(CLAUDE_WORKER)
   /// e.g. https://github.com/org/repo
   repoUrl          String
   /// The branch the agent starts from and opens PRs against. Never production.
@@ -579,6 +588,10 @@ model AgentRun {
   agentUser     User           @relation(fields: [agentUserId], references: [id], onDelete: Cascade)
   /// The project's mode when the run was dispatched.
   mode          AgentMode
+  engine        AgentEngine    @default(CLAUDE_WORKER)
+  /// The engine's own id for this run (a Devin session id), and a link to watch it.
+  externalId    String?
+  externalUrl   String?
   status        AgentRunStatus @default(QUEUED)
   branch        String?
   prUrl         String?
@@ -603,6 +616,7 @@ model AgentRun {
   @@index([agentUserId, status], map: "AgentRun_agentUserId_status_idx")
   @@index([mergeSha], map: "AgentRun_mergeSha_idx")
   @@index([projectId, queuedAt], map: "AgentRun_projectId_queuedAt_idx")
+  @@index([engine, status], map: "AgentRun_engine_status_idx")
 }
 
 /// One public report form shared by several projects. The reporter picks an

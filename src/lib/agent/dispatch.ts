@@ -6,6 +6,7 @@ import { appUrl } from "@/lib/email/client";
 import { taskPath } from "@/lib/notifications/record";
 import { reportError } from "@/lib/report-error";
 import { dispatchSecret } from "@/lib/agent/secrets";
+import { dispatchToDevin } from "@/lib/agent/devin";
 
 /**
  * Handing a task to the coding agent.
@@ -103,7 +104,7 @@ export async function startAgentRun({
           id: true,
           name: true,
           agentSettings: {
-            select: { agentUserId: true, mode: true, repoUrl: true, baseBranch: true, installCommand: true },
+            select: { agentUserId: true, mode: true, engine: true, repoUrl: true, baseBranch: true, installCommand: true },
           },
         },
       },
@@ -149,6 +150,7 @@ export async function startAgentRun({
         projectId: task.project.id,
         agentUserId,
         mode: settings.mode,
+        engine: settings.engine,
       },
       select: { id: true },
     });
@@ -177,7 +179,9 @@ export async function startAgentRun({
     attachments: task.attachments.map((a) => ({ id: a.id, filename: a.filename, mimeType: a.mimeType, size: a.fileSize })),
   };
 
-  const failure = await sendJob(job);
+  // The engine decides who does the work; everything after that (run record,
+  // reports, notifications) is the same for both.
+  const failure = settings.engine === "DEVIN" ? await dispatchToDevin(run.id) : await sendJob(job);
   if (failure) {
     // Imported lazily: runs.ts pulls in the notification dispatcher, which
     // itself imports this module.

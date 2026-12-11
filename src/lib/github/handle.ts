@@ -24,9 +24,13 @@ export async function handleGithubEvent(event: string | null, payload: unknown):
   if (action.kind === "ignore") return { handled: false, detail: action.reason };
 
   if (action.kind === "merged") {
-    const task = action.task.taskId
+    const byRun = action.task ? null : await prisma.agentRun.findFirst({ where: { prUrl: action.prUrl }, orderBy: { queuedAt: "desc" }, select: { taskId: true } });
+    if (!action.task && !byRun) return { handled: false, detail: "not an agent pull request" };
+    const task = action.task?.taskId
       ? await prisma.task.findUnique({ where: { id: action.task.taskId }, select: TASK_SELECT })
-      : await prisma.task.findFirst({ where: { id: { startsWith: action.task.shortId } }, select: TASK_SELECT });
+      : action.task
+        ? await prisma.task.findFirst({ where: { id: { startsWith: action.task.shortId } }, select: TASK_SELECT })
+        : await prisma.task.findUnique({ where: { id: byRun!.taskId }, select: TASK_SELECT });
     const settings = task?.project?.agentSettings;
     if (!task || !settings) return { handled: false, detail: "no matching agent task" };
     if (repoKey(settings.repoUrl) !== action.repo) return { handled: false, detail: "repository does not match the project" };

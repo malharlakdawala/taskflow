@@ -54,7 +54,8 @@ export type GithubAction =
       baseRef: string;
       prUrl: string;
       mergeSha: string;
-      task: { taskId: string | null; shortId: string };
+      /** From the branch name or the PR body; null when neither names a ticket, and the PR's URL is then matched to a run. */
+      task: { taskId: string | null; shortId: string } | null;
     }
   | { kind: "deployed"; repo: string; sha: string; environment: string; url: string | null; branch: string | null }
   | { kind: "ignore"; reason: string };
@@ -106,7 +107,6 @@ export function classify(event: string | null, body: unknown): GithubAction {
     const pr = payload.pull_request;
     if (!pr || payload.action !== "closed" || !pr.merged) return { kind: "ignore", reason: "not a merge" };
     const task = taskKeyFromPullRequest(pr.head?.ref, pr.body);
-    if (!task) return { kind: "ignore", reason: "not an agent pull request" };
     if (typeof pr.merge_commit_sha !== "string" || !pr.merge_commit_sha) return { kind: "ignore", reason: "no merge commit" };
     return {
       kind: "merged",
@@ -114,7 +114,7 @@ export function classify(event: string | null, body: unknown): GithubAction {
       baseRef: String(pr.base?.ref ?? ""),
       prUrl: String(pr.html_url ?? ""),
       mergeSha: pr.merge_commit_sha.toLowerCase(),
-      task: { taskId: task.taskId, shortId: task.shortId },
+      task: task ? { taskId: task.taskId, shortId: task.shortId } : null,
     };
   }
 

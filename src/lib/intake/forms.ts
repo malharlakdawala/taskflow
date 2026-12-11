@@ -3,6 +3,7 @@ import type { AreaAgent } from "@/lib/agent/area-settings";
 
 const AGENT_SELECT = {
   mode: true,
+  engine: true,
   repoUrl: true,
   baseBranch: true,
   installCommand: true,
@@ -28,6 +29,7 @@ export const FORM_SELECT = {
 
 type AgentRow = {
   mode: AreaAgent["mode"];
+  engine: AreaAgent["engine"];
   repoUrl: string;
   baseBranch: string;
   installCommand: string | null;
@@ -53,6 +55,7 @@ export function serializeAgent(row: AgentRow | null): AreaAgent | null {
   if (!row) return null;
   return {
     mode: row.mode,
+    engine: row.engine,
     repoUrl: row.repoUrl,
     baseBranch: row.baseBranch,
     installCommand: row.installCommand ?? "",
