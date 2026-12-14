@@ -76,10 +76,13 @@ export async function GET(
     }),
   ]);
 
-  const settings = await prisma.projectAgentSettings.findUnique({
-    where: { projectId: task.projectId },
-    select: { mode: true, engine: true, agentUserId: true },
-  });
+  // A task with no project has no agent.
+  const settings = task.projectId
+    ? await prisma.projectAgentSettings.findUnique({
+        where: { projectId: task.projectId },
+        select: { mode: true, engine: true, agentUserId: true },
+      })
+    : null;
   return NextResponse.json({
     triage,
     runs,
@@ -102,10 +105,12 @@ export async function POST(
   const rejection = await requireTaskProjectRole(guard.user, task.projectId, "EDITOR");
   if (rejection) return rejection;
 
-  const settings = await prisma.projectAgentSettings.findUnique({
-    where: { projectId: task.projectId },
-    select: { agentUserId: true, mode: true },
-  });
+  const settings = task.projectId
+    ? await prisma.projectAgentSettings.findUnique({
+        where: { projectId: task.projectId },
+        select: { agentUserId: true, mode: true },
+      })
+    : null;
   if (!settings) {
     return NextResponse.json({ error: "This project has no agent configured" }, { status: 400 });
   }
