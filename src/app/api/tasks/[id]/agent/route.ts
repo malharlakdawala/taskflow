@@ -10,8 +10,9 @@ import { startAgentRun } from "@/lib/agent/dispatch";
  * The coding agent's view of one task.
  *
  *   GET   — its current triage and run history (VIEWER+)
- *   POST  — run the agent on it again, e.g. after the client replied (EDITOR+).
- *           The task must already be assigned to the project's agent.
+ *   POST  — run the agent on it again, e.g. after the client replied or when a
+ *           person wants the agent to take over a handed-back ticket (EDITOR+).
+ *           A task assigned to someone else is taken back by the project's agent.
  *   PATCH — shadow mode: record whether you agree with the triage (EDITOR+)
  */
 
@@ -64,6 +65,8 @@ export async function GET(
         summary: true,
         error: true,
         costUsd: true,
+        engine: true,
+        externalUrl: true,
         queuedAt: true,
         startedAt: true,
         finishedAt: true,
@@ -73,7 +76,17 @@ export async function GET(
     }),
   ]);
 
-  return NextResponse.json({ triage, runs });
+  const settings = await prisma.projectAgentSettings.findUnique({
+    where: { projectId: task.projectId },
+    select: { mode: true, engine: true, agentUserId: true },
+  });
+  return NextResponse.json({
+    triage,
+    runs,
+    agent: settings
+      ? { mode: settings.mode, engine: settings.engine, assigned: task.assigneeId === settings.agentUserId }
+      : null,
+  });
 }
 
 export async function POST(
@@ -89,15 +102,30 @@ export async function POST(
   const rejection = await requireTaskProjectRole(guard.user, task.projectId, "EDITOR");
   if (rejection) return rejection;
 
-  if (!task.assigneeId) {
-    return NextResponse.json(
-      { error: "Assign the task to the project's agent first" },
-      { status: 400 }
-    );
+  const settings = await prisma.projectAgentSettings.findUnique({
+    where: { projectId: task.projectId },
+    select: { agentUserId: true, mode: true },
+  });
+  if (!settings) {
+    return NextResponse.json({ error: "This project has no agent configured" }, { status: 400 });
+  }
+  if (settings.mode === "OFF") {
+    return NextResponse.json({ error: "The agent is switched off for this project" }, { status: 409 });
   }
 
-  const result = await startAgentRun({ taskId: id, agentUserId: task.assigneeId });
+  // A ticket handed back to a person is taken back by the agent, so its
+  // result (PR, question, hand-over) is applied like any other run.
+  const previousAssigneeId = task.assigneeId;
+  if (previousAssigneeId !== settings.agentUserId) {
+    await prisma.task.update({ where: { id }, data: { assigneeId: settings.agentUserId } });
+  }
+
+  const result = await startAgentRun({ taskId: id, agentUserId: settings.agentUserId });
   if (!result.started) {
+    // Give the ticket back, so a refused run does not strand it with the agent.
+    if (previousAssigneeId !== settings.agentUserId) {
+      await prisma.task.update({ where: { id }, data: { assigneeId: previousAssigneeId } });
+    }
     return NextResponse.json({ error: `Not started: ${result.reason}` }, { status: 409 });
   }
   return NextResponse.json({ runId: result.runId }, { status: 202 });
