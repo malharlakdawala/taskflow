@@ -95,7 +95,7 @@ If the fix turns out bigger than MINOR or would touch a blocked path, undo your 
 `
 }
 # Reporting (required)
-When you are finished, call provide_structured_output once with is_final=true. Write "summary", "client_question" and "client_note" for a non-technical reader: plain words, no file names, no code, no jargon. "handover_note" is for developers.`;
+Call provide_structured_output only when you have completely finished, once, with is_final=true. Do not write progress notes or an interim result into it. In a fix run, TRIAGED is not an outcome you report while the work is still ahead of you; the outcome is PR_OPENED, ESCALATED or NEEDS_INFO. Write "summary", "client_question" and "client_note" for a non-technical reader: plain words, no file names, no code, no jargon. "handover_note" is for developers.`;
 }
 
 /** What Devin must hand back. Kept small and strict: TaskFlow acts on it without a person. */
@@ -189,9 +189,26 @@ export const DEVIN_MAX_MINUTES = Number(process.env.DEVIN_MAX_MINUTES ?? 60);
 
 const LIMIT_DETAILS = ["usage_limit_exceeded", "out_of_credits", "out_of_quota", "no_quota_allocation", "payment_declined", "org_usage_limit_exceeded", "user_usage_limit_exceeded", "total_session_limit_exceeded", "contract_expired"];
 
-export function judgeSession(session: SessionSnapshot, nowSeconds: number, maxMinutes = DEVIN_MAX_MINUTES): SessionVerdict {
+export function judgeSession(
+  session: SessionSnapshot,
+  nowSeconds: number,
+  maxMinutes = DEVIN_MAX_MINUTES,
+  mode: string = "TRIAGE_ONLY"
+): SessionVerdict {
   // A structured result wins over every status: it is Devin's own statement that it is done.
-  if (session.structuredOutput && typeof session.structuredOutput === "object") return { kind: "final", output: session.structuredOutput };
+  // One exception: Devin also writes its structured output as a progress checkpoint, and a
+  // TRIAGED checkpoint in a fix run ("located it, proceeding to the change") is not the end —
+  // the session is still working towards a pull request, so keep waiting.
+  const out = session.structuredOutput;
+  if (out && typeof out === "object") {
+    const checkpoint =
+      mode !== "TRIAGE_ONLY" &&
+      (out as { outcome?: unknown }).outcome === "TRIAGED" &&
+      session.status === "running" &&
+      session.statusDetail === "working";
+    if (!checkpoint) return { kind: "final", output: out };
+    if (nowSeconds - session.createdAt <= maxMinutes * 60) return { kind: "wait" };
+  }
 
   const detail = session.statusDetail ?? "";
   if (LIMIT_DETAILS.includes(detail)) return { kind: "failed", reason: `Devin could not continue: ${detail.replace(/_/g, " ")}` };

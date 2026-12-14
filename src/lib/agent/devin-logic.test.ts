@@ -96,6 +96,12 @@ test("a session's state: structured output wins, endings without one fail, other
   }
   assert.equal(judgeSession(s({ createdAt: now - 61 * 60 }), now, 60).kind, "failed", "overdue");
   assert.equal(judgeSession(s({ createdAt: now - 59 * 60 }), now, 60).kind, "wait");
+  // A TRIAGED checkpoint written mid-work is not the end of a fix run, but is the answer for triage-only.
+  const mid = s({ structuredOutput: { outcome: "TRIAGED" }, status: "running", statusDetail: "working" });
+  assert.equal(judgeSession(mid, now, 60, "FIX").kind, "wait", "fix run, checkpoint");
+  assert.equal(judgeSession(mid, now, 60, "TRIAGE_ONLY").kind, "final", "triage-only run");
+  assert.equal(judgeSession(s({ structuredOutput: { outcome: "PR_OPENED" }, status: "running", statusDetail: "working" }), now, 60, "FIX").kind, "final");
+  assert.equal(judgeSession(s({ structuredOutput: { outcome: "TRIAGED" }, status: "running", statusDetail: "waiting_for_user" }), now, 60, "FIX").kind, "final");
 });
 
 test("earlier client-visible messages reach Devin as fenced data, so a re-run uses the client's answer", () => {

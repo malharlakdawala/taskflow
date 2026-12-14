@@ -250,7 +250,7 @@ export async function pollDevinRuns(): Promise<{ checked: number; finished: numb
     where: { engine: "DEVIN", status: { in: ["QUEUED", "RUNNING"] }, externalId: { not: null } },
     orderBy: { queuedAt: "asc" },
     take: 10,
-    select: { id: true, taskId: true, agentUserId: true, externalId: true, project: { select: { agentSettings: { select: { repoUrl: true } } } } },
+    select: { id: true, taskId: true, agentUserId: true, externalId: true, mode: true, project: { select: { agentSettings: { select: { repoUrl: true } } } } },
   });
   if (!runs.length) return { checked: 0, finished: 0 };
   const org = await orgId();
@@ -271,7 +271,9 @@ export async function pollDevinRuns(): Promise<{ checked: number; finished: numb
       const b = session.body;
       const verdict = judgeSession(
         { status: String(b.status ?? ""), statusDetail: typeof b.status_detail === "string" ? b.status_detail : null, structuredOutput: b.structured_output ?? null, createdAt: Number(b.created_at ?? 0) },
-        Math.floor(Date.now() / 1000)
+        Math.floor(Date.now() / 1000),
+        undefined,
+        run.mode
       );
       if (verdict.kind === "wait") continue;
 
