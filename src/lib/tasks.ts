@@ -10,6 +10,8 @@ const USER_SUMMARY = {
   email: true,
   name: true,
   avatarUrl: true,
+  // Lets the task page offer "also send to the client" on a client's ticket.
+  role: true,
 } satisfies Prisma.UserSelect;
 
 /**

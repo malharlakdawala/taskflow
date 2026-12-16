@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -40,6 +40,7 @@ import type { InviteResult, UserRole } from "@/lib/types";
 const ROLE_ITEMS: Record<UserRole, string> = {
   MEMBER: "Member",
   ADMIN: "Admin",
+  CLIENT: "Client",
 };
 
 const MAX_AT_ONCE = 20;
@@ -63,17 +64,31 @@ export function InviteDialog({
 }) {
   const [raw, setRaw] = useState("");
   const [role, setRole] = useState<UserRole>("MEMBER");
+  const [projectId, setProjectId] = useState<string>("");
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<InviteResult[] | null>(null);
 
   const addresses = splitAddresses(raw);
 
+  // Only a client invitation needs the project list, so fetch it on demand.
+  useEffect(() => {
+    if (role !== "CLIENT" || projects.length > 0) return;
+    fetch("/api/projects")
+      .then((response) => (response.ok ? response.json() : []))
+      .then((list: { id: string; name: string; archived?: boolean }[]) =>
+        setProjects(list.filter((project) => !project.archived))
+      )
+      .catch(() => setProjects([]));
+  }, [role, projects.length]);
+
   const close = () => {
     onOpenChange(false);
     // Reset only on the way out, so the results stay readable until then.
     setRaw("");
     setRole("MEMBER");
+    setProjectId("");
     setResults(null);
     setError(null);
   };
@@ -81,6 +96,10 @@ export function InviteDialog({
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
     if (addresses.length === 0) return;
+    if (role === "CLIENT" && !projectId) {
+      setError("Choose the project this client belongs to.");
+      return;
+    }
 
     if (addresses.length > MAX_AT_ONCE) {
       setError(`${MAX_AT_ONCE} addresses at a time is the limit.`);
@@ -94,7 +113,7 @@ export function InviteDialog({
       const response = await fetch("/api/invitations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ emails: addresses, role }),
+        body: JSON.stringify({ emails: addresses, role, ...(role === "CLIENT" && { projectId }) }),
       });
       const body = await response.json();
 
@@ -199,14 +218,39 @@ export function InviteDialog({
                 <SelectContent>
                   <SelectItem value="MEMBER">Member</SelectItem>
                   <SelectItem value="ADMIN">Admin</SelectItem>
+                  <SelectItem value="CLIENT">Client</SelectItem>
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
                 {role === "ADMIN"
                   ? "Admins can invite, approve and remove members."
-                  : "Members can see and edit every task in the workspace."}
+                  : role === "CLIENT"
+                    ? "Clients see only a simple portal: the requests they raise on one project, and the replies to them. They never see TaskFlow itself."
+                    : "Members can see and edit every task in the workspace."}
               </p>
             </div>
+
+            {role === "CLIENT" && (
+              <div className="space-y-2">
+                <Label htmlFor="invite-project">Project</Label>
+                <Select
+                  items={Object.fromEntries(projects.map((project) => [project.id, project.name]))}
+                  value={projectId}
+                  onValueChange={(next) => next && setProjectId(next)}
+                >
+                  <SelectTrigger id="invite-project" className="w-full">
+                    <SelectValue placeholder="Choose a project" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {projects.map((project) => (
+                      <SelectItem key={project.id} value={project.id}>
+                        {project.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={close}>

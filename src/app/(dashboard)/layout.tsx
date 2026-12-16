@@ -18,6 +18,8 @@ export default async function DashboardLayout({
 
   if (!user) redirect("/login");
   if (user.status !== "ACTIVE") redirect("/pending");
+  // Clients never see the team's workspace: not the board, not the shell around it.
+  if (user.role === "CLIENT") redirect("/portal");
 
   return (
     <CurrentUserProvider user={{ id: user.id, role: user.role }}>

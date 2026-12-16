@@ -1,0 +1,72 @@
+{
+  "name": "TaskFlow → Agent worker",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agent-job",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "5b0d7a52-3f0e-4c4e-9a0f-1d2b7c9e6a01",
+      "name": "TaskFlow job",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "8f3c2e1a-6b4d-4f7a-9c2e-4d1a7b0e5f21"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/jobs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $('TaskFlow job').item.json.headers.authorization }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('TaskFlow job').item.json.body) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "a1e4c7b2-9d3f-4b6a-8e1c-2f5d7a9b3c02",
+      "name": "Send to worker",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "c3f6e9a4-1b5d-4d8c-a2e7-4b7f9c1d5e03",
+      "name": "Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [520, 0]
+    }
+  ],
+  "connections": {
+    "TaskFlow job": {
+      "main": [[{ "node": "Send to worker", "type": "main", "index": 0 }]]
+    },
+    "Send to worker": {
+      "main": [[{ "node": "Accepted", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
