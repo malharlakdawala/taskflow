@@ -14,6 +14,10 @@ const USER_SUMMARY = {
   role: true,
 } satisfies Prisma.UserSelect;
 
+/** The CRM record a follow-up task belongs to — enough for a link back. */
+const CRM_DEAL_REF = { id: true, title: true } satisfies Prisma.DealSelect;
+const CRM_COMPANY_REF = { id: true, name: true } satisfies Prisma.CompanySelect;
+
 /**
  * Board / list / calendar shape. Deliberately excludes comments and
  * attachments: those views never render them, and loading every comment for
@@ -37,8 +41,12 @@ export const TASK_LIST_SELECT = {
   // tasks — but selected anyway so a list row satisfies the same `Task` shape
   // the client code shares with the detail page.
   parentId: true,
+  dealId: true,
+  companyId: true,
   createdAt: true,
   updatedAt: true,
+  deal: { select: CRM_DEAL_REF },
+  company: { select: CRM_COMPANY_REF },
   project: { select: PROJECT_SUMMARY },
   phase: { select: PHASE_SUMMARY },
   assignee: { select: USER_SUMMARY },
@@ -67,6 +75,8 @@ export const TASK_DETAIL_INCLUDE = {
   // Enough to link back to the task this one is filed under. Null on
   // everything but a subtask.
   parent: { select: { id: true, title: true } },
+  deal: { select: CRM_DEAL_REF },
+  company: { select: CRM_COMPANY_REF },
   // Always empty when this task is itself a subtask — nesting is one level.
   subtasks: { select: SUBTASK_SELECT, orderBy: { createdAt: "asc" } },
   comments: {

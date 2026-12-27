@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireMember } from "@/lib/auth";
+import { canReadFile } from "@/lib/file-access";
 import { getFile } from "@/lib/storage";
 
 /**
- * Serves attachments and inline images stored in D1, to approved members only.
+ * Serves attachments and inline images stored in D1, to approved members who
+ * can see the place the file is used (src/lib/file-access.ts).
  * Not under /api/ so the URLs read naturally in pasted links.
  *
  * Files are served from the app's own origin, so anything a browser could run
@@ -27,7 +29,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ key
   if (!guard.ok) return guard.response;
 
   const { key } = await params;
-  const file = await getFile(key.map(decodeURIComponent).join("/"));
+  const storedKey = key.map(decodeURIComponent).join("/");
+  // Checked before the bytes are read, and answered like a missing file: a
+  // refusal must not confirm that the file exists.
+  const file = (await canReadFile(guard.user, storedKey)) ? await getFile(storedKey) : null;
   if (!file) return NextResponse.json({ error: "File not found" }, { status: 404 });
 
   const pdf = file.contentType === "application/pdf" && isPdf(file.bytes);

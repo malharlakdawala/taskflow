@@ -43,6 +43,9 @@ export const createTaskSchema = z.object({
   phaseId: z.uuid().nullish(),
   /** Set to file this task as a subtask of another. Null (the default) is top-level. */
   parentId: z.uuid().nullish(),
+  /** Makes this a follow-up on a CRM deal or company. The deal's company is filled in. */
+  dealId: z.uuid().nullish(),
+  companyId: z.uuid().nullish(),
 });
 
 /**
@@ -64,6 +67,8 @@ export const updateTaskSchema = z
     order: z.number().finite(),
     /** Null promotes a subtask back to top-level. */
     parentId: z.uuid().nullable(),
+    dealId: z.uuid().nullable(),
+    companyId: z.uuid().nullable(),
   })
   .partial()
   .refine((data) => Object.keys(data).length > 0, {

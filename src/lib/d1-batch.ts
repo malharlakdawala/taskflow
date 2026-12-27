@@ -53,3 +53,14 @@ export async function atomicBatch(statements: D1Statement[]): Promise<number[]> 
 export function isForeignKeyError(error: unknown): boolean {
   return error instanceof Error && /FOREIGN KEY constraint failed/i.test(error.message);
 }
+
+/**
+ * A search word safe to hand to Prisma's `contains`. D1 refuses a LIKE pattern
+ * over 50 bytes, wildcards included, so a longer term is cut (by bytes, since
+ * one character can be four) and matches on its beginning.
+ */
+export function likeTerm(value: string | null | undefined): string | null {
+  let term = value?.trim() ?? "";
+  while (new TextEncoder().encode(term).length > 40) term = [...term].slice(0, -1).join("");
+  return term || null;
+}

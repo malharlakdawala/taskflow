@@ -115,6 +115,9 @@ model User {
   triages         TaskTriage[]     @relation("TriageBy")
   triageVerdicts  TaskTriage[]     @relation("TriageVerdictBy")
   agentRuns       AgentRun[]
+  ownedCompanies  Company[]        @relation("CompanyOwner")
+  ownedDeals      Deal[]           @relation("DealOwner")
+  activities      Activity[]
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -184,8 +187,16 @@ model Project {
   intakeFormId String?
   intakeForm  IntakeForm?     @relation(fields: [intakeFormId], references: [id], onDelete: SetNull)
   intakeLabel String?
+  /// The client this project is delivered for. Null for internal work.
+  companyId   String?
+  company     Company?        @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  /// The deal(s) that were won into this project.
+  deals       Deal[]
+  activities  Activity[]
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
+
+  @@index([companyId], map: "Project_companyId_idx")
 }
 
 /// A stored credential, filed under a project — deliberately no "unfiled"
@@ -303,6 +314,14 @@ model Task {
   reporterName  String?
   reporterEmail String?
   statusToken   String?        @unique
+  /// A follow-up on a deal or a client. Independent of `projectId`: a sales
+  /// follow-up usually has no project, so it is an unfiled task every member
+  /// can see, like the rest of the CRM.
+  dealId        String?
+  deal          Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  companyId     String?
+  company       Company?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  activities    Activity[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -313,6 +332,8 @@ model Task {
   @@index([projectId], map: "Task_projectId_idx")
   @@index([phaseId], map: "Task_phaseId_idx")
   @@index([parentId], map: "Task_parentId_idx")
+  @@index([dealId], map: "Task_dealId_idx")
+  @@index([companyId], map: "Task_companyId_idx")
 }
 
 model Comment {
@@ -630,4 +651,180 @@ model IntakeForm {
   projects  Project[]
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
+}
+
+/* -------------------------------------------------------------------------- */
+/* CRM                                                                         */
+/* -------------------------------------------------------------------------- */
+
+/// CRM records are workspace-wide: every approved member sees them, and
+/// CLIENT and AGENT accounts never do (requireMember refuses both). They are
+/// not filed under projects, so project membership does not gate them.
+
+/// An organisation we sell to or work for. `domain` is its website's root
+/// domain, lower-cased ("acme.com"), and is how an imported or synced record
+/// finds the company it belongs to instead of creating a second one.
+model Company {
+  id          String     @id @default(uuid())
+  name        String
+  domain      String?    @unique
+  website     String?
+  description String?
+  ownerId     String?
+  owner       User?      @relation("CompanyOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  people      Person[]
+  deals       Deal[]
+  projects    Project[]
+  tasks       Task[]
+  activities  Activity[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([name], map: "Company_name_idx")
+}
+
+/// A contact. `email` is stored lower-cased and is the dedupe key, the same
+/// way `domain` is for a company. Not an account: a person never signs in.
+/// Tickets they reported are found through Task.reporterEmail, not a column here.
+model Person {
+  id          String       @id @default(uuid())
+  name        String
+  email       String?      @unique
+  phone       String?
+  title       String?
+  linkedinUrl String?
+  companyId   String?
+  company     Company?     @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  deals       DealPerson[]
+  activities  Activity[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([companyId], map: "Person_companyId_idx")
+  @@index([name], map: "Person_name_idx")
+}
+
+/// A named sequence of stages deals move through. Stages are rows, not an
+/// enum, so a team can rename, add and reorder them without a deploy.
+model Pipeline {
+  id        String          @id @default(uuid())
+  name      String          @unique
+  order     Float           @default(0)
+  stages    PipelineStage[]
+  deals     Deal[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+}
+
+/// What reaching a stage means for the deal. Exactly the stages of kind WON
+/// and LOST close a deal; the names are the team's own.
+enum StageKind {
+  OPEN
+  WON
+  LOST
+}
+
+model PipelineStage {
+  id         String    @id @default(uuid())
+  pipelineId String
+  pipeline   Pipeline  @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  name       String
+  order      Float     @default(0)
+  kind       StageKind @default(OPEN)
+  deals      Deal[]
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([pipelineId, order], map: "PipelineStage_pipelineId_order_idx")
+}
+
+/// A piece of possible work with a client, moving through one pipeline.
+/// `pipelineId` repeats what `stage.pipelineId` says so the board can be read
+/// with one indexed query; the API keeps the two in step.
+model Deal {
+  id                String        @id @default(uuid())
+  title             String
+  description       String?
+  value             Float?
+  /// ISO 4217 code. Free text in the column; the API upper-cases it.
+  currency          String        @default("USD")
+  pipelineId        String
+  pipeline          Pipeline      @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  /// Restrict: the API moves a stage's deals elsewhere before deleting it.
+  stageId           String
+  stage             PipelineStage @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  order             Float         @default(0)
+  companyId         String?
+  company           Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  ownerId           String?
+  owner             User?         @relation("DealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  expectedCloseDate DateTime?
+  /// Set when the deal enters a WON or LOST stage, cleared if it is reopened.
+  closedAt          DateTime?
+  lostReason        String?
+  /// The delivery project this deal was won into, if any.
+  projectId         String?
+  project           Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  people            DealPerson[]
+  tasks             Task[]
+  activities        Activity[]
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([pipelineId, stageId, order], map: "Deal_pipelineId_stageId_order_idx")
+  @@index([companyId], map: "Deal_companyId_idx")
+  @@index([projectId], map: "Deal_projectId_idx")
+}
+
+model DealPerson {
+  dealId   String
+  deal     Deal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  personId String
+  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@id([dealId, personId])
+  @@index([personId], map: "DealPerson_personId_idx")
+}
+
+/// One thing that happened, shown on the timeline of every record it links
+/// to: a note, a stage change, and later an email, meeting or chat brought in
+/// from outside. Append-only — the app adds rows and never edits them.
+///
+/// `source` says where it came from ("app", "mcp", "import", later "fathom",
+/// "email"…) and `externalId` is that source's own id for it. The pair is
+/// unique, so syncing the same meeting twice writes one row. App-written rows
+/// leave `externalId` null, which SQLite's unique index never treats as equal.
+///
+/// `type` is text rather than an enum because new feeds add new kinds; the
+/// allowed values are in src/lib/crm/activity.ts.
+model Activity {
+  id         String   @id @default(uuid())
+  type       String
+  title      String
+  /// Sanitised rich-text HTML, like a comment.
+  body       String?
+  occurredAt DateTime @default(now())
+  source     String   @default("app")
+  externalId String?
+  /// Who did or logged it. For an MCP write this is the member whose token was used.
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  taskId     String?
+  task       Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  projectId  String?
+  project    Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  companyId  String?
+  company    Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  personId   String?
+  person     Person?  @relation(fields: [personId], references: [id], onDelete: Cascade)
+  dealId     String?
+  deal       Deal?    @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([source, externalId], map: "Activity_source_externalId_key")
+  @@index([companyId, occurredAt], map: "Activity_companyId_occurredAt_idx")
+  @@index([personId, occurredAt], map: "Activity_personId_occurredAt_idx")
+  @@index([dealId, occurredAt], map: "Activity_dealId_occurredAt_idx")
+  @@index([projectId, occurredAt], map: "Activity_projectId_occurredAt_idx")
+  @@index([taskId], map: "Activity_taskId_idx")
 }
