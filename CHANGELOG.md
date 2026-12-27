@@ -10,6 +10,25 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
 
 ## [Unreleased]
 
+**Migrations:** `0007_crm.sql`. Apply it before deploying.
+
+### Added
+
+- **CRM.** Companies, people and deals, with a drag-and-drop pipeline whose
+  stages you can edit. Winning a deal can create a project linked to the client.
+- **A timeline on every client record** for notes, calls, meetings and deal
+  changes, plus follow-up tasks on deals and companies.
+- **CSV import** for people and companies that is safe to repeat: people are
+  matched by email, companies by website.
+- **CRM tools over MCP**, including `log_activity`, which files a meeting, email
+  or chat from another system without creating duplicates.
+- `GET /api/tasks` accepts filters and paging.
+
+### Security
+
+- **Files now follow project access.** A `/files/` link used to open for any
+  approved member; it now needs access to every project the file is used in.
+
 ### Fixed
 
 - **No more hydration error (#418) for dark-mode users.** The sidebar's theme

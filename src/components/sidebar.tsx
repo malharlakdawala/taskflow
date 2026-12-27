@@ -15,6 +15,9 @@ import {
   Moon,
   Sun,
   Zap,
+  Handshake,
+  Building2,
+  Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GlobalSearch } from "@/components/search/global-search";
@@ -34,6 +37,9 @@ const navigation = [
   { name: "List", href: "/list", icon: List },
   { name: "Calendar", href: "/calendar", icon: Calendar },
   { name: "Projects", href: "/projects", icon: FolderKanban },
+  { name: "Deals", href: "/deals", icon: Handshake },
+  { name: "Companies", href: "/companies", icon: Building2 },
+  { name: "People", href: "/people", icon: Users },
   { name: "Vault", href: "/vault", icon: KeyRound },
 ];
 
@@ -103,7 +109,8 @@ export function Sidebar({ user }: { user: SessionUser }) {
         {links.map((item) => {
           const isActive =
             pathname === item.href ||
-            (item.href === "/board" && pathname.startsWith("/tasks"));
+            (item.href === "/board" && pathname.startsWith("/tasks")) ||
+            (["/deals", "/companies", "/people"].includes(item.href) && pathname.startsWith(`${item.href}/`));
           return (
             <Link
               key={item.name}

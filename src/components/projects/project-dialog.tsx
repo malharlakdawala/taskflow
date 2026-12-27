@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { RecordPicker } from "@/components/crm/ui";
 import { IntakeSettings } from "@/components/projects/intake-settings";
 import { useCurrentUser } from "@/components/providers/current-user";
 import { Button } from "@/components/ui/button";
@@ -54,6 +55,7 @@ export function ProjectDialog({
   const [name, setName] = useState(project?.name ?? "");
   const [description, setDescription] = useState(project?.description ?? "");
   const [color, setColor] = useState<ProjectColor>(project?.color ?? "violet");
+  const [client, setClient] = useState(project?.company ? [project.company] : []);
   const [isSaving, setIsSaving] = useState(false);
   // Duplicate names are a likely and correctable mistake, so the message lands
   // on the field rather than in a toast that disappears.
@@ -77,6 +79,7 @@ export function ProjectDialog({
             name: trimmed,
             description: description.trim() || null,
             color,
+            ...(isEditing ? { companyId: client[0]?.id ?? null } : {}),
           }),
         }
       );
@@ -190,6 +193,13 @@ export function ProjectDialog({
                 ))}
               </div>
             </div>
+
+            {isEditing && (
+              <div className="grid gap-2">
+                <Label>Client</Label>
+                <RecordPicker kind="companies" value={client} onChange={setClient} />
+              </div>
+            )}
 
             {isEditing && currentUser?.role === "ADMIN" && <IntakeSettings projectId={project!.id} />}
           </div>

@@ -24,6 +24,7 @@ export const PROJECT_LIST_SELECT = {
   ...PROJECT_SUMMARY,
   description: true,
   createdById: true,
+  company: { select: { id: true, name: true } },
   createdAt: true,
   updatedAt: true,
   _count: { select: { tasks: true } },

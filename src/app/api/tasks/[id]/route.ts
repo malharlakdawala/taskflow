@@ -69,6 +69,8 @@ export async function PATCH(
     phaseId,
     order,
     parentId,
+    dealId,
+    companyId,
   } = parsed.data;
 
   // Fields are applied individually so only allow-listed columns can change.
@@ -90,6 +92,9 @@ export async function PATCH(
   // Same rule: null promotes a subtask back to top-level, which is only
   // skipped when the key is absent.
   if (parentId !== undefined) data.parentId = parentId;
+  // CRM links. A stale id fails the foreign key and is reported below.
+  if (dealId !== undefined) data.dealId = dealId;
+  if (companyId !== undefined) data.companyId = companyId;
 
   if (parentId) {
     const parentCheck = await checkParent(parentId, id);

@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { McpTool } from "./tools";
+import type { McpTool } from "./tool";
 
 /**
  * Agents often guess an argument's name rather than read the schema: in

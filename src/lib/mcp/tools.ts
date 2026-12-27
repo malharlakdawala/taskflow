@@ -19,6 +19,10 @@ import {
   type TaskSnapshot,
 } from "@/lib/notifications/dispatch";
 import { notifyClientOfComment } from "@/lib/portal/updates";
+import { CRM_TOOLS, resolveCrmLinks } from "@/lib/mcp/crm-tools";
+import { McpToolError, enumOf, object, str, type McpTool } from "@/lib/mcp/tool";
+
+export { McpToolError };
 
 /**
  * The tools the hosted MCP endpoint exposes.
@@ -46,37 +50,6 @@ const STATUSES = ["BACKLOG", "TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"] as cons
 const PRIORITIES = ["URGENT", "HIGH", "MEDIUM", "LOW", "NONE"] as const;
 
 /**
- * MCP wants JSON Schema to advertise a tool; the handler wants a parser to
- * trust its input. Both are declared, and the endpoint runs `schema` over the
- * arguments before `run` ever sees them — so the cast at the top of each
- * handler is describing what validation already guaranteed.
- */
-export interface McpTool {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-  schema: z.ZodType;
-  run: (args: unknown, actor: AppUser) => Promise<unknown>;
-}
-
-const str = (description: string) => ({ type: "string", description });
-const enumOf = (values: readonly string[], description: string) => ({
-  type: "string",
-  enum: [...values],
-  description,
-});
-
-const object = (
-  properties: Record<string, unknown>,
-  required: string[] = []
-) => ({
-  type: "object",
-  properties,
-  ...(required.length ? { required } : {}),
-  additionalProperties: false,
-});
-
-/**
  * Rich text arrives from an agent as Markdown far more often than as HTML.
  * `toRichHtml` gives that its structure back — headings, lists, fenced code —
  * and content that already is HTML passes through untouched.
@@ -87,9 +60,6 @@ const asStoredRichText = (value: string | null | undefined) =>
 const notFound = (id: string) => {
   throw new McpToolError(`No task with id ${id}`);
 };
-
-/** A failure the caller can act on, rendered as an MCP tool error. */
-export class McpToolError extends Error {}
 
 /** What every tool returns for a task, trimmed to what an agent can use. */
 const TASK_SUMMARY = {
@@ -235,6 +205,8 @@ const createTask: McpTool = {
       assignee_email: str("Member to assign it to. Defaults to you."),
       project: str("Project name to file it under. Defaults to unfiled."),
       phase: str("Phase name within that project. Requires project."),
+      deal_id: str("Makes this a follow-up on a CRM deal (its company is linked too)"),
+      company_id: str("Makes this a follow-up with a CRM company"),
     },
     ["title"]
   ),
@@ -248,6 +220,8 @@ const createTask: McpTool = {
     assignee_email: z.string().optional(),
     project: z.string().optional(),
     phase: z.string().optional(),
+    deal_id: z.uuid().optional(),
+    company_id: z.uuid().optional(),
   }),
   async run(args, actor) {
     const input = args as {
@@ -260,8 +234,11 @@ const createTask: McpTool = {
       assignee_email?: string;
       project?: string;
       phase?: string;
+      deal_id?: string;
+      company_id?: string;
     };
 
+    const crmLinks = await resolveCrmLinks(actor, input.deal_id, input.company_id);
     const assigneeId = await resolveAssignee(input.assignee_email);
     const projectId = await resolveProject(actor, input.project, { forFiling: true });
     await requireProjectAccess(actor, projectId, "EDITOR");
@@ -288,6 +265,7 @@ const createTask: McpTool = {
         assigneeId: assigneeId ?? actor.id,
         projectId,
         phaseId,
+        ...crmLinks,
         createdById: actor.id,
       },
       select: TASK_SUMMARY,
@@ -1329,6 +1307,7 @@ export const TOOLS: McpTool[] = [
   deletePhase,
   getAgentBrief,
   setTriage,
+  ...CRM_TOOLS,
 ];
 
 export const TOOLS_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]));

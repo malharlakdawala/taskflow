@@ -122,6 +122,8 @@ export type ProjectRole = "VIEWER" | "EDITOR";
 
 export interface Project extends ProjectSummary {
   description: string | null;
+  /** The CRM company the work is for. Null for internal projects. */
+  company?: { id: string; name: string } | null;
   createdById: string | null;
   createdAt: string;
   updatedAt: string;
@@ -178,6 +180,11 @@ export interface Task {
   parent: { id: string; title: string } | null;
   /** Always empty on a subtask — nesting is one level deep. */
   subtasks: Subtask[];
+  /** Set when this is a follow-up on a CRM deal or company. */
+  dealId?: string | null;
+  deal?: { id: string; title: string } | null;
+  companyId?: string | null;
+  company?: { id: string; name: string } | null;
   comments: Comment[];
   attachments: Attachment[];
   tags: TaskTag[];
