@@ -68,9 +68,20 @@ export function AgentPanel({ taskId, canEdit }: { taskId: string; canEdit: boole
     if (response.ok) setView(await response.json());
   }, [taskId]);
 
+  // First load. The state is set from the fetch callback, and a late answer
+  // for a task the panel has already left is dropped.
   useEffect(() => {
-    load().catch(() => {});
-  }, [load]);
+    let cancelled = false;
+    fetch(`/api/tasks/${taskId}/agent`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: AgentView | null) => {
+        if (data && !cancelled) setView(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [taskId]);
 
   const latest = view?.runs[0];
   const live = !!latest && LIVE.includes(latest.status);
