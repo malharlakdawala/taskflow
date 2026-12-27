@@ -122,6 +122,8 @@ export type ProjectRole = "VIEWER" | "EDITOR";
 
 export interface Project extends ProjectSummary {
   description: string | null;
+  /** The CRM company the work is for. Null for internal projects. */
+  company?: { id: string; name: string } | null;
   createdById: string | null;
   createdAt: string;
   updatedAt: string;

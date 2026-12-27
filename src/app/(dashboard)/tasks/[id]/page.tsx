@@ -693,6 +693,17 @@ export default function TaskDetailPage() {
                   </Select>
                 </div>
 
+                {(task.deal || task.company) && (
+                  <div className="space-y-2">
+                    <span className={FIELD_LABEL}>Client</span>
+                    <p className="text-sm">
+                      {task.company && <Link className="text-primary hover:underline" href={`/companies/${task.company.id}`}>{task.company.name}</Link>}
+                      {task.company && task.deal && " · "}
+                      {task.deal && <Link className="text-primary hover:underline" href={`/deals/${task.deal.id}`}>{task.deal.title}</Link>}
+                    </p>
+                  </div>
+                )}
+
                 <div className="space-y-2">
                   <label className={FIELD_LABEL}>Project</label>
                   <ProjectPicker

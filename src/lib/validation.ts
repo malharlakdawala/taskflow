@@ -129,6 +129,8 @@ export const updateProjectSchema = z
     description: z.string().trim().max(2000).nullable(),
     color: z.enum(PROJECT_COLORS).nullable(),
     archived: z.boolean(),
+    /** The CRM company this project is for. */
+    companyId: z.uuid().nullable(),
   })
   .partial()
   .refine((data) => Object.keys(data).length > 0, {

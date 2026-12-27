@@ -67,7 +67,7 @@ export async function PATCH(
     return NextResponse.json(formatZodError(parsed.error), { status: 400 });
   }
 
-  const { name, description, color, archived } = parsed.data;
+  const { name, description, color, archived, companyId } = parsed.data;
 
   // Applied individually so only allow-listed columns can ever change.
   const data: Prisma.ProjectUncheckedUpdateInput = {};
@@ -75,6 +75,7 @@ export async function PATCH(
   if (description !== undefined) data.description = description;
   if (color !== undefined) data.color = color;
   if (archived !== undefined) data.archived = archived;
+  if (companyId !== undefined) data.companyId = companyId;
 
   try {
     // update() throws P2025 when the row is gone, which saves a pre-read.
@@ -93,6 +94,7 @@ export async function PATCH(
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       if (error.code === "P2025") return notFound();
       if (error.code === "P2002") return duplicateName();
+      if (error.code === "P2003") return NextResponse.json({ error: "Company not found" }, { status: 400 });
     }
     throw error;
   }
