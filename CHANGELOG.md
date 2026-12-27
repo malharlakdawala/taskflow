@@ -10,7 +10,7 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
 
 ## [Unreleased]
 
-**Migrations:** `0007_crm.sql`. Apply it before deploying.
+**Migrations:** `0007_crm.sql`, `0008_lead_agent.sql`. Apply them before deploying.
 
 ### Changed
 
@@ -20,6 +20,10 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
 
 ### Added
 
+- **Approvals.** An agent can propose leads and deal changes over MCP
+  (`suggest_lead`, `suggest_deal_change`, `list_suggestions`). Nothing is saved
+  until a member approves it, and a dismissed lead is not proposed again.
+- **Deals carry a next step, score, lead source and last contact date.**
 - **CRM.** Companies, people and deals, with a drag-and-drop pipeline whose
   stages you can edit. Winning a deal can create a project linked to the client.
 - **A timeline on every client record** for notes, calls, meetings and deal

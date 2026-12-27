@@ -137,9 +137,11 @@ export default function DealsPage() {
                                 <div ref={drag.innerRef} {...drag.draggableProps} {...drag.dragHandleProps} className={cn("rounded-lg border bg-card p-3 text-sm shadow-sm", dragging.isDragging && "shadow-lg")}>
                                   <Link href={`/deals/${deal.id}`} className="block break-words font-medium hover:underline">{deal.title}</Link>
                                   {deal.company && <p className="truncate text-xs text-muted-foreground">{deal.company.name}</p>}
+                                  {deal.nextStep && deal.stage.kind === "OPEN" && <p className="mt-1.5 line-clamp-2 text-xs">Next: {deal.nextStep}</p>}
                                   <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
                                     <span className="font-semibold tabular-nums text-foreground">{formatMoney(deal.value, deal.currency)}</span>
                                     {deal.expectedCloseDate && <span>{format(new Date(deal.expectedCloseDate), "d MMM")}</span>}
+                                    {deal.score !== null && deal.stage.kind === "OPEN" && <span title="Lead score out of 100">Score {deal.score}</span>}
                                     {deal.openTaskCount > 0 && <span className="ml-auto flex items-center gap-1" title="Open follow-ups"><CheckSquare className="h-3 w-3" /> {deal.openTaskCount}</span>}
                                   </div>
                                 </div>

@@ -120,6 +120,8 @@ model User {
   activities      Activity[]
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
+  suggestionsMade    Suggestion[] @relation("SuggestionCreator")
+  suggestionsDecided Suggestion[] @relation("SuggestionDecider")
 
   @@index([status], map: "User_status_idx")
 }
@@ -765,9 +767,17 @@ model Deal {
   /// The delivery project this deal was won into, if any.
   projectId         String?
   project           Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  /// Where it came from: gmail, whatsapp, fathom, a referrer's name.
+  leadSource        String?
+  /// 0-100, how likely and how good a fit.
+  score             Int?
+  nextStep          String?
+  nextStepAt        DateTime?
+  lastContactAt     DateTime?
   people            DealPerson[]
   tasks             Task[]
   activities        Activity[]
+  suggestions       Suggestion[]
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
@@ -827,4 +837,33 @@ model Activity {
   @@index([dealId, occurredAt], map: "Activity_dealId_occurredAt_idx")
   @@index([projectId, occurredAt], map: "Activity_projectId_occurredAt_idx")
   @@index([taskId], map: "Activity_taskId_idx")
+}
+
+/// A CRM change an agent proposed, waiting for (or after) a person's decision.
+model Suggestion {
+  id          String    @id @default(uuid())
+  /// NEW_LEAD or DEAL_CHANGE. The shape of `payload` follows from it.
+  kind        String
+  /// PENDING, APPROVED or DISMISSED.
+  status      String    @default("PENDING")
+  title       String
+  reason      String
+  confidence  String    @default("MEDIUM")
+  /// JSON, see src/lib/crm/suggestion-schema.ts.
+  payload     String
+  source      String
+  externalId  String
+  dealId      String?
+  /// SetNull: the decision outlives the deal, so a deleted lead is not suggested again.
+  deal        Deal?     @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  createdById String?
+  createdBy   User?     @relation("SuggestionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  decidedById String?
+  decidedBy   User?     @relation("SuggestionDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([source, externalId], map: "Suggestion_source_externalId_key")
+  @@index([status, createdAt], map: "Suggestion_status_createdAt_idx")
+  @@index([dealId], map: "Suggestion_dealId_idx")
 }

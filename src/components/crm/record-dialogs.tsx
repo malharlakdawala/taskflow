@@ -109,6 +109,9 @@ export function DealDialog({ deal, company, person, pipeline, stageId, onClose, 
   const [value, setValue] = useState(deal?.value?.toString() ?? "");
   const [currency, setCurrency] = useState(deal?.currency ?? "USD");
   const [closeDate, setCloseDate] = useState(deal?.expectedCloseDate?.slice(0, 10) ?? "");
+  const [nextStep, setNextStep] = useState(deal?.nextStep ?? "");
+  const [nextStepAt, setNextStepAt] = useState(deal?.nextStepAt?.slice(0, 10) ?? "");
+  const [leadSource, setLeadSource] = useState(deal?.leadSource ?? "");
   const [description, setDescription] = useState(deal?.description ?? "");
   const [companies, setCompanies] = useState<Ref[]>(deal?.company ? [deal.company] : company ? [company] : []);
   const [people, setPeople] = useState<Ref[]>(deal?.people ?? (person ? [person] : []));
@@ -123,7 +126,10 @@ export function DealDialog({ deal, company, person, pipeline, stageId, onClose, 
       onSubmit={async () =>
         onSaved(await save<Deal>("deals", deal?.id, {
           title, value: value === "" ? null : Number(value), currency, ownerId,
-          expectedCloseDate: closeDate || null, description: description || null,
+          expectedCloseDate: closeDate || null, nextStep: nextStep || null, leadSource: leadSource || null,
+          // Only sent when changed: the field shows a day, and an agent may have set a time.
+          ...(nextStepAt === (deal?.nextStepAt?.slice(0, 10) ?? "") ? {} : { nextStepAt: nextStepAt || null }),
+          description: description || null,
           companyId: companies[0]?.id ?? null, personIds: people.map((p) => p.id),
           ...(deal ? {} : { pipelineId: pipeline?.id, stageId }),
         }))
@@ -145,6 +151,19 @@ export function DealDialog({ deal, company, person, pipeline, stageId, onClose, 
           <Input id="deal-close" type="date" value={closeDate} onChange={(e) => setCloseDate(e.target.value)} />
         </Field>
       </div>
+      <div className="grid grid-cols-3 gap-3">
+        <div className="col-span-2">
+          <Field label="Next step" htmlFor="deal-next">
+            <Input id="deal-next" value={nextStep} onChange={(e) => setNextStep(e.target.value)} placeholder="Send pricing" maxLength={500} />
+          </Field>
+        </div>
+        <Field label="Due" htmlFor="deal-next-at">
+          <Input id="deal-next-at" type="date" value={nextStepAt} onChange={(e) => setNextStepAt(e.target.value)} />
+        </Field>
+      </div>
+      <Field label="Lead source" htmlFor="deal-source">
+        <Input id="deal-source" value={leadSource} onChange={(e) => setLeadSource(e.target.value)} placeholder="WhatsApp, referral…" maxLength={100} />
+      </Field>
       <Field label="Owner"><AssigneePicker value={ownerId} onChange={setOwnerId} placeholder="No owner" /></Field>
       <Field label="Details" htmlFor="deal-details">
         <Textarea id="deal-details" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={5000} />

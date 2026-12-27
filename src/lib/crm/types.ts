@@ -66,6 +66,11 @@ export interface Deal {
   expectedCloseDate: string | null;
   closedAt: string | null;
   lostReason: string | null;
+  leadSource: string | null;
+  score: number | null;
+  nextStep: string | null;
+  nextStepAt: string | null;
+  lastContactAt: string | null;
   project: ProjectSummary | null;
   openTaskCount: number;
   createdAt: string;

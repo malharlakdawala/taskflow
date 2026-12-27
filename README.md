@@ -400,7 +400,8 @@ Tools: `list_tasks`, `get_task`, `create_task`, `update_task`, `move_task`,
 `create_project`, `list_phases`, `create_phase`, `update_phase`,
 `delete_phase`. For the CRM: `list_companies`, `get_company`, `upsert_company`,
 `list_people`, `get_person`, `upsert_person`, `list_deals`, `create_deal`,
-`update_deal`, `move_deal`, `log_activity`.
+`update_deal`, `move_deal`, `log_activity`, `suggest_lead`,
+`suggest_deal_change`, `list_suggestions`.
 
 The transport is Streamable HTTP in JSON mode — one JSON-RPC request per POST,
 no SSE stream and no session id, because every call is a single database

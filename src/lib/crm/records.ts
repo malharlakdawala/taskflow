@@ -61,6 +61,11 @@ export const DEAL_SELECT = {
   expectedCloseDate: true,
   closedAt: true,
   lostReason: true,
+  leadSource: true,
+  score: true,
+  nextStep: true,
+  nextStepAt: true,
+  lastContactAt: true,
   project: { select: PROJECT_SUMMARY },
   createdAt: true,
   updatedAt: true,
@@ -347,6 +352,11 @@ export interface DealInput {
   ownerId?: string | null;
   expectedCloseDate?: Date | null;
   personIds?: string[];
+  leadSource?: string | null;
+  score?: number | null;
+  nextStep?: string | null;
+  nextStepAt?: Date | null;
+  lastContactAt?: Date | null;
 }
 
 export async function createDeal(input: DealInput, actorId: string, source = "app") {
@@ -371,6 +381,11 @@ export async function createDeal(input: DealInput, actorId: string, source = "ap
         companyId: input.companyId ?? null,
         ownerId: input.ownerId === undefined ? actorId : input.ownerId,
         expectedCloseDate: input.expectedCloseDate ?? null,
+        leadSource: input.leadSource?.trim() || null,
+        score: input.score ?? null,
+        nextStep: input.nextStep?.trim() || null,
+        nextStepAt: input.nextStepAt ?? null,
+        lastContactAt: input.lastContactAt ?? null,
         closedAt: target.kind === "OPEN" ? null : new Date(),
         people: input.personIds?.length
           ? { create: [...new Set(input.personIds)].map((personId) => ({ personId })) }

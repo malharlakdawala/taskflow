@@ -37,7 +37,7 @@ export async function PATCH(request: Request, { params }: Context) {
 
   const parsed = updateDealSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json(formatZodError(parsed.error), { status: 400 });
-  const { stageId, order, lostReason, personIds, expectedCloseDate, currency, description, ...fields } = parsed.data;
+  const { stageId, order, lostReason, personIds, expectedCloseDate, nextStepAt, currency, description, ...fields } = parsed.data;
 
   try {
     const canSeeProject = await projectVisibility(guard.user);
@@ -59,6 +59,7 @@ export async function PATCH(request: Request, { params }: Context) {
       ...(expectedCloseDate === undefined
         ? {}
         : { expectedCloseDate: expectedCloseDate ? new Date(expectedCloseDate) : null }),
+      ...(nextStepAt === undefined ? {} : { nextStepAt: nextStepAt ? new Date(nextStepAt) : null }),
       ...(personIds === undefined
         ? {}
         : {
