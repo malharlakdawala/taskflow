@@ -1,0 +1,14 @@
+{
+  "name": "taskflow-agent-worker",
+  "version": "0.1.0",
+  "description": "Runs Claude Code on TaskFlow tasks assigned to the coding agent",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/worker.mjs",
+    "test": "node --test"
+  }
+}

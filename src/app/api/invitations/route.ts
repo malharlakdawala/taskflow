@@ -75,7 +75,17 @@ export async function POST(request: Request) {
     return NextResponse.json(formatZodError(parsed.error), { status: 400 });
   }
 
-  const { role } = parsed.data;
+  const { role, projectId } = parsed.data;
+
+  // A client is invited to one project and sees nothing else, so the invitation
+  // has to name it, and it has to exist.
+  if (role === "CLIENT") {
+    if (!projectId) {
+      return NextResponse.json({ error: "Choose the project this client belongs to" }, { status: 400 });
+    }
+    const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true } });
+    if (!project) return NextResponse.json({ error: "Project not found" }, { status: 400 });
+  }
   // Two spellings of the same address in one paste is one invitation.
   const emails = [...new Set(parsed.data.emails.map(normalizeEmail))];
 
@@ -97,7 +107,7 @@ export async function POST(request: Request) {
 
   for (const email of emails) {
     try {
-      results.push(await inviteOne({ email, role, adminId: guard.user.id }));
+      results.push(await inviteOne({ email, role, projectId: projectId ?? null, adminId: guard.user.id }));
     } catch (error) {
       console.error(`[invitations] ${email} failed:`, error);
       reportError("invitations.invite", error);
@@ -115,10 +125,12 @@ export async function POST(request: Request) {
 async function inviteOne({
   email,
   role,
+  projectId,
   adminId,
 }: {
   email: string;
-  role: "ADMIN" | "MEMBER";
+  role: "ADMIN" | "MEMBER" | "CLIENT";
+  projectId: string | null;
   adminId: string;
 }): Promise<InviteResult> {
   const existing = await prisma.user.findUnique({
@@ -138,11 +150,19 @@ async function inviteOne({
         status: "ACTIVE",
         // Never demote on the way in. Inviting an existing admin as a member is
         // far more likely to be a paste than an intention.
-        role: role === "ADMIN" || existing.role === "ADMIN" ? "ADMIN" : "MEMBER",
+        // Never demote an admin on the way in.
+        role: existing.role === "ADMIN" ? "ADMIN" : role,
         approvedAt: new Date(),
         approvedById: adminId,
       },
     });
+    if (role === "CLIENT" && projectId) {
+      await prisma.projectMember.upsert({
+        where: { projectId_userId: { projectId, userId: existing.id } },
+        create: { projectId, userId: existing.id, role: "VIEWER" },
+        update: {},
+      });
+    }
 
     // Any invitation still open for this address is now moot.
     await prisma.invitation.updateMany({
@@ -171,12 +191,14 @@ async function inviteOne({
     create: {
       email,
       role,
+      projectId: role === "CLIENT" ? projectId : null,
       tokenHash: hash,
       expiresAt,
       invitedById: adminId,
     },
     update: {
       role,
+      projectId: role === "CLIENT" ? projectId : null,
       tokenHash: hash,
       expiresAt,
       invitedById: adminId,

@@ -40,6 +40,7 @@ import {
 import { RichTextField } from "@/components/editor/rich-text-field";
 import { CommentList } from "@/components/tasks/comment-list";
 import { SubtaskList } from "@/components/tasks/subtask-list";
+import { AgentPanel } from "@/components/tasks/agent-panel";
 import { AssigneePicker } from "@/components/tasks/assignee-picker";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import { PhasePicker } from "@/components/projects/phase-picker";
@@ -449,6 +450,8 @@ export default function TaskDetailPage() {
               </CardContent>
             </Card>
 
+            <AgentPanel taskId={task.id} canEdit />
+
             {(task.subtasks.length > 0 || !task.parent) && (
               <Card>
                 <CardHeader>
@@ -629,6 +632,7 @@ export default function TaskDetailPage() {
                 <CommentList
                   comments={task.comments}
                   taskId={task.id}
+                  clientTicket={task.createdBy?.role === "CLIENT"}
                   onCommentAdded={handleCommentAdded}
                   onCommentUpdated={handleCommentUpdated}
                 />

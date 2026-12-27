@@ -84,6 +84,7 @@ export async function userForToken(token: string): Promise<AppUser | null> {
           name: true,
           avatarUrl: true,
           role: true,
+          kind: true,
           status: true,
           emailOnAssigned: true,
           emailOnComment: true,
@@ -103,6 +104,8 @@ export async function userForToken(token: string): Promise<AppUser | null> {
   if (!timingSafeEqual(presented, stored)) return null;
 
   if (record.user.status !== "ACTIVE") return null;
+  // Clients have no tokens and no MCP access; refuse one even if a row exists.
+  if (record.user.role === "CLIENT") return null;
 
   const stale =
     !record.lastUsedAt ||

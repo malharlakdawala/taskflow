@@ -14,6 +14,8 @@ import { Loader2, MessageSquarePlus, Pencil } from "lucide-react";
 interface CommentListProps {
   comments: Comment[];
   taskId: string;
+  /** The ticket was raised by a client, so a comment can be written for them. */
+  clientTicket?: boolean;
   onCommentAdded: (comment: Comment) => void;
   onCommentUpdated: (comment: Comment) => void;
 }
@@ -28,12 +30,13 @@ const hasText = (html: string) => toPlainText(html).length > 0 || /<img\b/i.test
 const wasEdited = (comment: Comment) =>
   new Date(comment.updatedAt).getTime() - new Date(comment.createdAt).getTime() > 5000;
 
-export function CommentList({ comments, taskId, onCommentAdded, onCommentUpdated }: CommentListProps) {
+export function CommentList({ comments, taskId, clientTicket, onCommentAdded, onCommentUpdated }: CommentListProps) {
   const currentUser = useCurrentUser();
   /** The comment being edited, and the editor's current HTML for it. */
   const [editing, setEditing] = useState<{ id: string; html: string } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [newComment, setNewComment] = useState("");
+  const [forClient, setForClient] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   /**
    * The composer stays collapsed until asked for. A full toolbar under every
@@ -113,13 +116,14 @@ export function CommentList({ comments, taskId, onCommentAdded, onCommentUpdated
       const response = await fetch(`/api/tasks/${taskId}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: newComment }),
+        body: JSON.stringify({ content: newComment, clientVisible: clientTicket && forClient }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body?.error ?? "Could not post comment");
 
       onCommentAdded(body);
       setNewComment("");
+      setForClient(false);
       setEditorKey((k) => k + 1);
       setIsComposing(false);
     } catch (error) {
@@ -170,6 +174,11 @@ export function CommentList({ comments, taskId, onCommentAdded, onCommentUpdated
                       addSuffix: true,
                     })}
                   </time>
+                  {comment.clientVisible && (
+                    <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                      Client can see
+                    </span>
+                  )}
                   {wasEdited(comment) && (
                     <span
                       className="text-xs text-muted-foreground"
@@ -242,6 +251,16 @@ export function CommentList({ comments, taskId, onCommentAdded, onCommentUpdated
               className="min-h-[100px]"
             />
             <div className="mt-2 flex items-center justify-end gap-2">
+              {clientTicket && (
+                <label className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={forClient}
+                    onChange={(event) => setForClient(event.target.checked)}
+                  />
+                  Also send to the client
+                </label>
+              )}
               <Button variant="ghost" size="sm" onClick={discard} disabled={isSubmitting}>
                 Cancel
               </Button>

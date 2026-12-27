@@ -9,6 +9,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { IntakeSettings } from "@/components/projects/intake-settings";
+import { useCurrentUser } from "@/components/providers/current-user";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -47,6 +49,7 @@ export function ProjectDialog({
   onSaved?: (project: Project) => void;
 }) {
   const isEditing = Boolean(project);
+  const currentUser = useCurrentUser();
 
   const [name, setName] = useState(project?.name ?? "");
   const [description, setDescription] = useState(project?.description ?? "");
@@ -187,6 +190,8 @@ export function ProjectDialog({
                 ))}
               </div>
             </div>
+
+            {isEditing && currentUser?.role === "ADMIN" && <IntakeSettings projectId={project!.id} />}
           </div>
 
           <DialogFooter>

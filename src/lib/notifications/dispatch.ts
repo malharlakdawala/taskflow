@@ -25,6 +25,8 @@ import { toPlainText } from "@/lib/utils";
 import { PRIORITY_ITEMS, STATUS_ITEMS } from "@/lib/types";
 import type { TaskPriority, TaskStatus } from "@/generated/prisma/enums";
 import { reportError } from "@/lib/report-error";
+import { maybeStartAgentRun } from "@/lib/agent/dispatch";
+import { notifyClientOfStatus } from "@/lib/portal/updates";
 
 /**
  * Decides who hears about what, and over which channel.
@@ -67,6 +69,7 @@ const RECIPIENT_SELECT = {
   id: true,
   email: true,
   name: true,
+  role: true,
   status: true,
   emailOnAssigned: true,
   emailOnComment: true,
@@ -77,6 +80,7 @@ type Recipient = {
   id: string;
   email: string;
   name: string | null;
+  role: "ADMIN" | "MEMBER" | "CLIENT";
   status: "PENDING" | "ACTIVE" | "REJECTED";
   emailOnAssigned: boolean;
   emailOnComment: boolean;
@@ -96,6 +100,9 @@ function interestedIn(
   const seen = new Set<string>([actorId]);
   return [task.assignee, task.createdBy].filter((user): user is Recipient => {
     if (!user || user.status !== "ACTIVE") return false;
+    // A client raised the ticket but is not part of the team's chatter: they
+    // hear only what is posted for them, through notifyClientOfComment.
+    if (user.role === "CLIENT") return false;
     if (seen.has(user.id)) return false;
     seen.add(user.id);
     return true;
@@ -126,6 +133,10 @@ export async function notifyTaskAssigned({
   if (!assigneeId) return;
   if (assigneeId === previousAssigneeId) return;
   if (assigneeId === actorId) return;
+
+  // Every assignment path ends here, which makes it the one place an
+  // assignment to the coding agent can be noticed. A person is a no-op.
+  await maybeStartAgentRun({ taskId, assigneeId });
 
   try {
     const [task, actor] = await Promise.all([
@@ -220,6 +231,12 @@ export async function notifyTasksAssigned({
       previousAssigneeId: null,
       actorId,
     });
+  }
+
+  // Bulk-assigning to the coding agent queues one run per task. In sequence:
+  // the worker takes one job at a time anyway.
+  for (const taskId of taskIds) {
+    await maybeStartAgentRun({ taskId, assigneeId });
   }
 
   try {
@@ -417,6 +434,13 @@ export async function notifyTaskUpdated({
   actorId: string;
 }): Promise<void> {
   if (changes.length === 0) return;
+
+  // The one place every status change passes through, whether it came from the
+  // board, the API or the coding agent: if a client raised this ticket, tell
+  // them in their own words. Never throws.
+  if (changes.some((change) => change.label === "Status")) {
+    await notifyClientOfStatus({ taskId, actorId });
+  }
 
   try {
     const [task, actor] = await Promise.all([
@@ -640,7 +664,7 @@ export async function sendWorkspaceInvite({
 }: {
   email: string;
   inviteUrl: string;
-  role: "ADMIN" | "MEMBER";
+  role: "ADMIN" | "MEMBER" | "CLIENT";
   expiresAt: Date;
   inviterId: string;
 }): Promise<boolean> {

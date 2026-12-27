@@ -6,6 +6,7 @@ import { sanitizeOrNull } from "@/lib/sanitize";
 import { createCommentSchema, formatZodError } from "@/lib/validation";
 import { serializeComment } from "@/lib/tasks";
 import { notifyCommentAdded } from "@/lib/notifications/dispatch";
+import { notifyClientOfComment } from "@/lib/portal/updates";
 
 const notFound = () =>
   NextResponse.json({ error: "Task not found" }, { status: 404 });
@@ -76,9 +77,14 @@ export async function POST(
       content,
       taskId: id,
       authorId: guard.user.id,
+      clientVisible: parsed.data.clientVisible ?? false,
     },
     include: { author: { select: { id: true, email: true, name: true, avatarUrl: true } } },
   });
+
+  if (comment.clientVisible) {
+    after(() => notifyClientOfComment({ taskId: id, commentHtml: content, actorId: guard.user.id }));
+  }
 
   after(() =>
     notifyCommentAdded({

@@ -8,6 +8,9 @@ export async function GET() {
   if (!guard.ok) return guard.response;
 
   const members = await prisma.user.findMany({
+    // A guest is the stand-in author of one public report, not a member: there
+    // is one per ticket, and nothing here for an admin to manage.
+    where: { kind: { not: "GUEST" } },
     select: {
       id: true,
       email: true,
