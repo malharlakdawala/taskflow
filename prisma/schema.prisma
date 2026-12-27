@@ -202,6 +202,8 @@ model Project {
   updatedAt   DateTime        @updatedAt
   pages         Page[]
   resources     Resource[]
+  fields Field[]
+  views SavedView[]
 
   @@index([companyId], map: "Project_companyId_idx")
 }
@@ -331,6 +333,7 @@ model Task {
   activities    Activity[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
+  fieldValues TaskFieldValue[]
 
   @@index([status], map: "Task_status_idx")
   @@index([assigneeId], map: "Task_assigneeId_idx")
@@ -936,4 +939,45 @@ model Resource {
 
   @@index([projectId], map: "Resource_projectId_idx")
   @@index([companyId], map: "Resource_companyId_idx")
+}
+
+/// A project's own field on its tasks.
+model Field {
+  id        String           @id @default(uuid())
+  projectId String
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  /// TEXT, NUMBER, DATE, SELECT, CHECKBOX or URL.
+  type      String
+  /// JSON [{ id, name }] for SELECT. Values store the id, so renaming is free.
+  options   String           @default("[]")
+  values    TaskFieldValue[]
+  createdAt DateTime         @default(now())
+
+  @@index([projectId], map: "Field_projectId_idx")
+}
+
+/// No row means the field is empty on that task.
+model TaskFieldValue {
+  taskId  String
+  task    Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  fieldId String
+  field   Field  @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  value   String
+
+  @@id([taskId, fieldId])
+  @@index([fieldId], map: "TaskFieldValue_fieldId_idx")
+}
+
+/// A saved way of looking at a project's tasks, shared by its members.
+model SavedView {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  /// JSON, see viewConfigSchema in src/lib/board.ts.
+  config    String
+  createdAt DateTime @default(now())
+
+  @@index([projectId], map: "SavedView_projectId_idx")
 }

@@ -14,10 +14,12 @@ import { Timeline } from "@/components/crm/timeline";
 import { Empty, Fact, PageHeader, Section } from "@/components/crm/ui";
 import { DocList } from "@/components/hub/doc-list";
 import { ResourceList } from "@/components/hub/resource-list";
+import { ProjectBoard } from "@/components/hub/project-board";
+import { cn } from "@/lib/utils";
 import { useCrm } from "@/lib/crm/client";
 import type { Project, Task } from "@/lib/types";
 
-const TABS = { overview: "Overview", docs: "Docs", files: "Files & links", activity: "Activity" };
+const TABS = { overview: "Overview", board: "Board", docs: "Docs", files: "Files & links", activity: "Activity" };
 
 export default function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -48,7 +50,7 @@ function ProjectHome({ id }: { id: string }) {
         <Button variant="outline" className="gap-2" nativeButton={false} render={<Link href={`/projects/${id}/gantt`} />}><ChartNoAxesGantt className="h-4 w-4" /> Timeline</Button>
         <Button variant="outline" className="gap-2" nativeButton={false} render={<Link href={`/projects/${id}/vault`} />}><KeyRound className="h-4 w-4" /> Vault</Button>
       </PageHeader>
-      <Tabs value={tab} onValueChange={(next) => router.replace(`/projects/${id}?tab=${next}`, { scroll: false })} className="mx-auto max-w-4xl p-6">
+      <Tabs value={tab} onValueChange={(next) => router.replace(`/projects/${id}?tab=${next}`, { scroll: false })} className={cn("mx-auto p-6", tab === "board" ? "max-w-none" : "max-w-4xl")}>
         <TabsList>{Object.entries(TABS).map(([key, label]) => <TabsTrigger key={key} value={key} className="px-3">{label}</TabsTrigger>)}</TabsList>
         <TabsContent value="overview" className="mt-4 space-y-4">
           {(project.description || project.company) && (
@@ -61,6 +63,7 @@ function ProjectHome({ id }: { id: string }) {
           )}
           <OpenTasks projectId={id} />
         </TabsContent>
+        <TabsContent value="board" className="mt-4"><ProjectBoard projectId={id} canEdit={canEdit} /></TabsContent>
         <TabsContent value="docs" className="mt-4"><DocList place={{ projectId: id }} canEdit={canEdit} /></TabsContent>
         <TabsContent value="files" className="mt-4"><ResourceList place={{ projectId: id }} canEdit={canEdit} /></TabsContent>
         <TabsContent value="activity" className="mt-4"><Timeline link="projectId" id={id} canAdd={canEdit} /></TabsContent>

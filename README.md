@@ -402,7 +402,8 @@ Tools: `list_tasks`, `get_task`, `create_task`, `update_task`, `move_task`,
 `list_people`, `get_person`, `upsert_person`, `list_deals`, `create_deal`,
 `update_deal`, `move_deal`, `log_activity`, `record_lead`,
 `record_deal_change`. For docs and files: `list_docs`,
-`get_doc`, `create_doc`, `append_to_doc`, `list_files`, `add_link`.
+`get_doc`, `create_doc`, `append_to_doc`, `list_files`, `add_link`. For a project's own fields:
+`list_fields`, `set_task_field`.
 
 The transport is Streamable HTTP in JSON mode — one JSON-RPC request per POST,
 no SSE stream and no session id, because every call is a single database
