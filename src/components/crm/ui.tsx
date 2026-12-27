@@ -63,7 +63,7 @@ export function Field({ label, htmlFor, children }: { label: string; htmlFor?: s
 
 /** A labelled value on a record page; renders nothing when there is no value. */
 export function Fact({ label, children }: { label: string; children: ReactNode }) {
-  if (children === null || children === undefined || children === "") return null;
+  if (!children) return null;
   return (
     <div className="text-sm">
       <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -145,6 +145,11 @@ export function RecordPicker({ kind, value, onChange, multiple = false }: {
   );
   const noun = kind === "companies" ? "company" : "person";
   const name = query.trim();
+  // Filtered here rather than by cmdk, which hides the whole group — the "Add"
+  // row included — exactly when nothing matches and adding is what's wanted.
+  const matches = data.filter((option) =>
+    [option.name, option.email, option.domain].some((text) => text?.toLowerCase().includes(name.toLowerCase()))
+  );
 
   const pick = (option: Option) => {
     const chosen = value.some((v) => v.id === option.id);
@@ -179,15 +184,15 @@ export function RecordPicker({ kind, value, onChange, multiple = false }: {
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
         </PopoverTrigger>
         <PopoverContent className="w-72 p-0" align="start">
-          <Command>
+          <Command shouldFilter={false}>
             <CommandInput placeholder={`Search or add a ${noun}…`} value={query} onValueChange={setQuery} />
             <CommandList>
-              <CommandEmpty>{isLoading ? "Loading…" : "Nothing found"}</CommandEmpty>
+              <CommandEmpty>{isLoading ? "Loading…" : "Nothing here yet. Type a name to add one."}</CommandEmpty>
               <CommandGroup>
-                {data.map((option) => (
+                {matches.map((option) => (
                   <CommandItem
                     key={option.id}
-                    value={`${option.name} ${option.email ?? option.domain ?? ""} ${option.id}`}
+                    value={option.id}
                     onSelect={() => pick({ id: option.id, name: option.name })}
                   >
                     <Check className={cn("h-3.5 w-3.5", !value.some((v) => v.id === option.id) && "opacity-0")} />
@@ -196,7 +201,7 @@ export function RecordPicker({ kind, value, onChange, multiple = false }: {
                   </CommandItem>
                 ))}
                 {name && !data.some((o) => o.name.toLowerCase() === name.toLowerCase()) && (
-                  <CommandItem forceMount value={`add ${name}`} onSelect={() => void create()}>
+                  <CommandItem value="add" onSelect={() => void create()}>
                     <Plus className="h-3.5 w-3.5" /> Add “{name}”
                   </CommandItem>
                 )}
