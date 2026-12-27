@@ -19,6 +19,7 @@ import {
   type TaskSnapshot,
 } from "@/lib/notifications/dispatch";
 import { notifyClientOfComment } from "@/lib/portal/updates";
+import { HUB_TOOLS } from "@/lib/mcp/hub-tools";
 import { CRM_TOOLS, resolveCrmLinks } from "@/lib/mcp/crm-tools";
 import { McpToolError, enumOf, object, str, type McpTool } from "@/lib/mcp/tool";
 
@@ -1308,6 +1309,7 @@ export const TOOLS: McpTool[] = [
   getAgentBrief,
   setTriage,
   ...CRM_TOOLS,
+  ...HUB_TOOLS,
 ];
 
 export const TOOLS_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]));

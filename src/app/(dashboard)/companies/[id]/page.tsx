@@ -9,6 +9,8 @@ import { CompanyDialog, DealDialog, PersonDialog } from "@/components/crm/record
 import { DealList, FollowUps } from "@/components/crm/record-lists";
 import { RecordPage } from "@/components/crm/record-page";
 import { Timeline } from "@/components/crm/timeline";
+import { DocList } from "@/components/hub/doc-list";
+import { ResourceList } from "@/components/hub/resource-list";
 import { Empty, ExternalLink, Fact, Section } from "@/components/crm/ui";
 import { useCrm } from "@/lib/crm/client";
 import type { CompanyDetail } from "@/lib/crm/types";
@@ -27,7 +29,7 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
   return (
     <RecordPage
       kind="companies" id={id} state={state} title={company?.name} subtitle={company?.domain} onEdit={() => setDialog("edit")}
-      deleteNote="Its timeline is deleted. Its people, deals, projects and tasks are kept."
+      deleteNote="Its timeline is deleted. Docs and files have to be removed first. Its people, deals, projects and tasks are kept."
       side={company && (
         <>
           <Section title="Details">
@@ -67,6 +69,8 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
         </>
       )}
     >
+      <DocList place={{ companyId: id }} />
+      <ResourceList place={{ companyId: id }} />
       <Timeline link="companyId" id={id} version={version} />
       {company && dialog === "edit" && <CompanyDialog company={company} onClose={close} onSaved={refresh} />}
       {company && dialog === "person" && <PersonDialog company={company} onClose={close} onSaved={refresh} />}

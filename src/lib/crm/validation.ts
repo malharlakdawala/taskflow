@@ -98,6 +98,10 @@ export const createDealSchema = z.object({
   ownerId: z.uuid().nullish(),
   expectedCloseDate: dateSchema.optional(),
   personIds: z.array(z.uuid()).max(20).optional(),
+  leadSource: optionalText(100),
+  score: z.number().int().min(0).max(100).nullish(),
+  nextStep: optionalText(500),
+  nextStepAt: dateSchema.optional(),
 });
 
 export const updateDealSchema = z
@@ -113,6 +117,10 @@ export const updateDealSchema = z
     ownerId: z.uuid().nullable(),
     expectedCloseDate: dateSchema,
     lostReason: text(1000).nullable(),
+    leadSource: text(100).nullable(),
+    score: z.number().int().min(0).max(100).nullable(),
+    nextStep: text(500).nullable(),
+    nextStepAt: dateSchema,
     personIds: z.array(z.uuid()).max(20),
   })
   .partial()

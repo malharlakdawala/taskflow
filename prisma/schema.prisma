@@ -120,6 +120,11 @@ model User {
   activities      Activity[]
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
+  suggestionsMade    Suggestion[] @relation("SuggestionCreator")
+  suggestionsDecided Suggestion[] @relation("SuggestionDecider")
+  pagesCreated        Page[]                 @relation("PageCreator")
+  pagesUpdated        Page[]                 @relation("PageUpdater")
+  resources           Resource[]
 
   @@index([status], map: "User_status_idx")
 }
@@ -195,6 +200,8 @@ model Project {
   activities  Activity[]
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
+  pages         Page[]
+  resources     Resource[]
 
   @@index([companyId], map: "Project_companyId_idx")
 }
@@ -457,9 +464,15 @@ model TaskTag {
   @@unique([taskId, tagId], map: "TaskTag_taskId_tagId_key")
 }
 
-/* -------------------------------------------------------------------------- */
-/* Coding agent                                                                */
-/* -------------------------------------------------------------------------- */
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * Coding agent
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
 
 /// What does the work when a ticket is handed to a project's agent.
 enum AgentEngine {
@@ -653,9 +666,15 @@ model IntakeForm {
   updatedAt DateTime  @updatedAt
 }
 
-/* -------------------------------------------------------------------------- */
-/* CRM                                                                         */
-/* -------------------------------------------------------------------------- */
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * CRM
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
 
 /// CRM records are workspace-wide: every approved member sees them, and
 /// CLIENT and AGENT accounts never do (requireMember refuses both). They are
@@ -679,6 +698,8 @@ model Company {
   activities  Activity[]
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
+  pages       Page[]
+  resources   Resource[]
 
   @@index([name], map: "Company_name_idx")
 }
@@ -765,9 +786,17 @@ model Deal {
   /// The delivery project this deal was won into, if any.
   projectId         String?
   project           Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  /// Where it came from: gmail, whatsapp, fathom, a referrer's name.
+  leadSource        String?
+  /// 0-100, how likely and how good a fit.
+  score             Int?
+  nextStep          String?
+  nextStepAt        DateTime?
+  lastContactAt     DateTime?
   people            DealPerson[]
   tasks             Task[]
   activities        Activity[]
+  suggestions       Suggestion[]
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
@@ -827,4 +856,84 @@ model Activity {
   @@index([dealId, occurredAt], map: "Activity_dealId_occurredAt_idx")
   @@index([projectId, occurredAt], map: "Activity_projectId_occurredAt_idx")
   @@index([taskId], map: "Activity_taskId_idx")
+}
+
+/// A CRM change an agent proposed, waiting for (or after) a person's decision.
+model Suggestion {
+  id          String    @id @default(uuid())
+  /// NEW_LEAD or DEAL_CHANGE. The shape of `payload` follows from it.
+  kind        String
+  /// PENDING, APPROVED or DISMISSED.
+  status      String    @default("PENDING")
+  title       String
+  reason      String
+  confidence  String    @default("MEDIUM")
+  /// JSON, see src/lib/crm/suggestion-schema.ts.
+  payload     String
+  source      String
+  externalId  String
+  dealId      String?
+  /// SetNull: the decision outlives the deal, so a deleted lead is not suggested again.
+  deal        Deal?     @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  createdById String?
+  createdBy   User?     @relation("SuggestionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  decidedById String?
+  decidedBy   User?     @relation("SuggestionDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([source, externalId], map: "Suggestion_source_externalId_key")
+  @@index([status, createdAt], map: "Suggestion_status_createdAt_idx")
+  @@index([dealId], map: "Suggestion_dealId_idx")
+}
+
+/// A doc in a project or on a company. With neither, its author's private note.
+/// At most one of projectId and companyId is set; see src/lib/hub.ts.
+model Page {
+  id          String   @id @default(uuid())
+  title       String
+  /// Sanitised rich-text HTML.
+  content     String   @default("")
+  /// Goes up on every save, so a stale editor cannot overwrite a newer one.
+  version     Int      @default(1)
+  parentId    String?
+  parent      Page?    @relation("PageTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Page[]   @relation("PageTree")
+  projectId   String?
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  companyId   String?
+  company     Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdById String?
+  createdBy   User?    @relation("PageCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById String?
+  updatedBy   User?    @relation("PageUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([projectId], map: "Page_projectId_idx")
+  @@index([companyId], map: "Page_companyId_idx")
+  @@index([createdById], map: "Page_createdById_idx")
+  @@index([parentId], map: "Page_parentId_idx")
+}
+
+/// A file or link kept with a project or a company.
+model Resource {
+  id          String   @id @default(uuid())
+  /// FILE (uploaded here, in R2), LINK or REPO.
+  kind        String
+  label       String   @default("OTHER")
+  title       String
+  url         String
+  fileSize    Int?
+  mimeType    String?
+  projectId   String?
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  companyId   String?
+  company     Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdById String?
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@index([projectId], map: "Resource_projectId_idx")
+  @@index([companyId], map: "Resource_companyId_idx")
 }

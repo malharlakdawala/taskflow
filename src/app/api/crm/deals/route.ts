@@ -36,11 +36,15 @@ export async function POST(request: Request) {
 
   const parsed = createDealSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json(formatZodError(parsed.error), { status: 400 });
-  const { expectedCloseDate, ...rest } = parsed.data;
+  const { expectedCloseDate, nextStepAt, ...rest } = parsed.data;
 
   try {
     const deal = await createDeal(
-      { ...rest, expectedCloseDate: expectedCloseDate ? new Date(expectedCloseDate) : null },
+      {
+        ...rest,
+        expectedCloseDate: expectedCloseDate ? new Date(expectedCloseDate) : null,
+        nextStepAt: nextStepAt ? new Date(nextStepAt) : null,
+      },
       guard.user.id
     );
     return NextResponse.json(serializeDeal(deal), { status: 201 });

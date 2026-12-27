@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { hasDocuments } from "@/lib/hub";
 import { requireMember } from "@/lib/auth";
 import { formatZodError } from "@/lib/validation";
 import { accessibleProjectsFilter, accessibleTasksFilter } from "@/lib/project-access";
@@ -90,6 +91,14 @@ export async function DELETE(_request: Request, { params }: Context) {
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
   const { id } = await params;
+
+  // Its docs and files would go with it, so they have to be dealt with first.
+  if (await hasDocuments({ companyId: id })) {
+    return NextResponse.json(
+      { error: "This company still has docs or files. Delete them first." },
+      { status: 409 }
+    );
+  }
 
   try {
     await prisma.company.delete({ where: { id } });

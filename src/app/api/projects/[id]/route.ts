@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { hasDocuments } from "@/lib/hub";
 import { requireMember } from "@/lib/auth";
 import { getProjectRole, requireProjectRole } from "@/lib/project-access";
 import { updateProjectSchema, formatZodError } from "@/lib/validation";
@@ -111,6 +112,14 @@ export async function DELETE(
 
   const rejection = await requireProjectRole(guard.user, id, "EDITOR");
   if (rejection) return rejection;
+
+  // Its docs and files would go with it, so they have to be dealt with first.
+  if (await hasDocuments({ projectId: id })) {
+    return NextResponse.json(
+      { error: "This project still has docs or files. Delete them first, or archive the project instead." },
+      { status: 409 }
+    );
+  }
 
   // Counted before the delete so the UI can say what happened to the work.
   // `on delete set null` means these tasks survive as unfiled rather than

@@ -8,6 +8,8 @@ import { likeTerm } from "@/lib/d1-batch";
 import { toPlainText } from "@/lib/utils";
 import { listActivities, recordActivity } from "@/lib/crm/activity";
 import { projectVisibility } from "@/lib/crm/http";
+import { addSuggestion } from "@/lib/crm/suggestions";
+import { dealChangeSchema, leadSchema } from "@/lib/crm/suggestion-schema";
 import { normalizeDomain, normalizeEmail } from "@/lib/crm/identity";
 import {
   COMPANY_SELECT,
@@ -40,7 +42,7 @@ function requireCrm(actor: AppUser) {
   }
 }
 
-function crmTool<S extends z.ZodType>(tool: {
+export function crmTool<S extends z.ZodType>(tool: {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
@@ -318,19 +320,37 @@ async function stageByName(name: string, pipelineId?: string): Promise<string> {
   return stage.id;
 }
 
+const SIGNAL_FIELDS = {
+  score: { type: "integer", description: "0-100: how likely and how good a fit" },
+  next_step: str("The one thing to do next, e.g. Send pricing"),
+  next_step_at: str("When that is due, YYYY-MM-DD or ISO 8601 with an offset"),
+  last_contact_at: str("When you last spoke, YYYY-MM-DD or ISO 8601 with an offset"),
+};
+
 const DEAL_FIELDS = {
   value: { type: "number", description: "Expected value" },
   currency: str("3-letter code, e.g. USD or INR"),
   company_id: str("The company's UUID"),
   expected_close_date: str("YYYY-MM-DD"),
   description: str("Plain-text notes about the deal"),
+  lead_source: str("Where it came from, e.g. whatsapp, gmail, or who referred it"),
+  ...SIGNAL_FIELDS,
 };
+const signalFields = {
+  score: z.number().int().min(0).max(100).optional(),
+  next_step: z.string().trim().max(500).optional(),
+  next_step_at: z.string().optional(),
+  last_contact_at: z.string().optional(),
+};
+
 const dealFields = {
   value: z.number().finite().min(0).optional(),
   currency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
   company_id: z.uuid().optional(),
   expected_close_date: z.string().optional(),
   description: z.string().max(5000).optional(),
+  lead_source: z.string().trim().max(100).optional(),
+  ...signalFields,
 };
 
 const createDealTool = crmTool({
@@ -362,6 +382,11 @@ const createDealTool = crmTool({
         companyId: input.company_id,
         expectedCloseDate: parseDate(input.expected_close_date),
         personIds: input.person_ids,
+        leadSource: input.lead_source,
+        score: input.score,
+        nextStep: input.next_step,
+        nextStepAt: parseDate(input.next_step_at),
+        lastContactAt: parseDate(input.last_contact_at),
       },
       actor.id,
       "mcp"
@@ -390,6 +415,11 @@ const updateDealTool = crmTool({
         ...(input.expected_close_date === undefined
           ? {}
           : { expectedCloseDate: parseDate(input.expected_close_date) }),
+        leadSource: input.lead_source,
+        score: input.score,
+        nextStep: input.next_step,
+        ...(input.next_step_at === undefined ? {} : { nextStepAt: parseDate(input.next_step_at) }),
+        ...(input.last_contact_at === undefined ? {} : { lastContactAt: parseDate(input.last_contact_at) }),
       },
       select: DEAL_SELECT,
     });
@@ -503,7 +533,178 @@ const logActivity = crmTool({
   },
 });
 
+const suggestionBasics = {
+  reason: z.string().trim().min(1).max(2000),
+  confidence: z.enum(["HIGH", "MEDIUM", "LOW"]).optional(),
+  source: z.string().trim().min(1).max(50),
+  external_id: z.string().trim().min(1).max(300),
+};
+const SUGGESTION_FIELDS = {
+  reason: str("Why, in one or two plain sentences a teammate can check. Say what is a guess."),
+  confidence: enumOf(["HIGH", "MEDIUM", "LOW"], "Defaults to MEDIUM"),
+  source: str("Where you found it: gmail, whatsapp, fathom"),
+  external_id: str("That system's id for the thread, chat or meeting. Add the date for a later change to the same one."),
+};
+
+const checked = <T>(schema: z.ZodType<T>, value: unknown): T => {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  throw new McpToolError(`${issue.path.join(".")}: ${issue.message}`);
+};
+
+const suggestLead = crmTool({
+  name: "suggest_lead",
+  description:
+    "Propose a new lead for a person to approve. Nothing is added to the CRM until they do. Use this, not create_deal, for anything you found on your own. Check list_deals first. The same source and external_id is only ever queued once, and is ignored if it was dismissed.",
+  inputSchema: object(
+    {
+      deal_title: str("What the deal is, e.g. Acme: website redesign"),
+      company_name: str("Company name"),
+      company_domain: str("Website domain, only if you know it"),
+      person_name: str("Contact's name"),
+      person_email: str("Contact's email"),
+      person_phone: str("Contact's phone. WhatsApp @lid ids are not phone numbers."),
+      person_title: str("Contact's job title"),
+      stage: str("Stage name. Defaults to the first."),
+      value: { type: "number", description: "Only if stated" },
+      currency: str("3-letter code"),
+      description: str("What they want"),
+      lead_source: str("Channel, or who referred them. Defaults to source."),
+      ...SIGNAL_FIELDS,
+      ...SUGGESTION_FIELDS,
+    },
+    ["deal_title", "reason", "source", "external_id"]
+  ),
+  schema: z.object({
+    deal_title: z.string(),
+    company_name: z.string().optional(),
+    company_domain: z.string().optional(),
+    person_name: z.string().optional(),
+    person_email: z.string().optional(),
+    person_phone: z.string().optional(),
+    person_title: z.string().optional(),
+    stage: z.string().optional(),
+    value: z.number().optional(),
+    currency: z.string().optional(),
+    description: z.string().optional(),
+    lead_source: z.string().optional(),
+    ...signalFields,
+    ...suggestionBasics,
+  }),
+  async run(input, actor) {
+    const personName = input.person_name || input.person_email;
+    const payload = checked(leadSchema, {
+      company: input.company_name ? { name: input.company_name, domain: input.company_domain } : undefined,
+      person: personName
+        ? { name: personName, email: input.person_email, phone: input.person_phone, title: input.person_title }
+        : undefined,
+      deal: {
+        title: input.deal_title,
+        description: input.description,
+        stageId: input.stage ? await stageByName(input.stage) : undefined,
+        leadSource: input.lead_source,
+        value: input.value,
+        currency: input.currency,
+        score: input.score,
+        nextStep: input.next_step,
+        nextStepAt: parseDate(input.next_step_at)?.toISOString(),
+        lastContactAt: parseDate(input.last_contact_at)?.toISOString(),
+      },
+    });
+    const result = await addSuggestion({
+      kind: "NEW_LEAD",
+      title: input.deal_title,
+      reason: input.reason,
+      confidence: input.confidence ?? "MEDIUM",
+      source: input.source.toLowerCase(),
+      externalId: input.external_id,
+      createdById: actor.id,
+      payload,
+    });
+    return { created: result.created, status: result.status, suggestion_id: result.id };
+  },
+});
+
+const suggestDealChange = crmTool({
+  name: "suggest_deal_change",
+  description:
+    "Propose a change to an existing deal for a person to approve: a new stage, value, score or next step. Give only what should change.",
+  inputSchema: object(
+    {
+      deal_id: str("The deal's UUID"),
+      stage: str("Stage name to move it to"),
+      lost_reason: str("Why, when the stage is a lost one"),
+      value: { type: "number", description: "Only if stated" },
+      currency: str("3-letter code"),
+      ...SIGNAL_FIELDS,
+      ...SUGGESTION_FIELDS,
+    },
+    ["deal_id", "reason", "source", "external_id"]
+  ),
+  schema: z.object({
+    deal_id: z.uuid(),
+    stage: z.string().optional(),
+    lost_reason: z.string().optional(),
+    value: z.number().optional(),
+    currency: z.string().optional(),
+    ...signalFields,
+    ...suggestionBasics,
+  }),
+  async run(input, actor) {
+    const deal = await prisma.deal.findUnique({
+      where: { id: input.deal_id },
+      select: { title: true, pipelineId: true },
+    });
+    if (!deal) throw new McpToolError(`No deal with id ${input.deal_id}`);
+    const payload = checked(dealChangeSchema, {
+      stageId: input.stage ? await stageByName(input.stage, deal.pipelineId) : undefined,
+      lostReason: input.lost_reason,
+      value: input.value,
+      currency: input.currency,
+      score: input.score,
+      nextStep: input.next_step,
+      nextStepAt: parseDate(input.next_step_at)?.toISOString(),
+      lastContactAt: parseDate(input.last_contact_at)?.toISOString(),
+    });
+    if (Object.values(payload).every((value) => value === undefined)) {
+      throw new McpToolError("Say what should change");
+    }
+    const result = await addSuggestion({
+      kind: "DEAL_CHANGE",
+      dealId: input.deal_id,
+      title: input.stage ? `${deal.title}: move to ${input.stage}` : `${deal.title}: update`,
+      reason: input.reason,
+      confidence: input.confidence ?? "MEDIUM",
+      source: input.source.toLowerCase(),
+      externalId: `${input.deal_id}:${input.external_id}`,
+      createdById: actor.id,
+      payload,
+    });
+    return { created: result.created, status: result.status, suggestion_id: result.id };
+  },
+});
+
+const listSuggestions = crmTool({
+  name: "list_suggestions",
+  description: "Leads and deal changes still waiting for a person's decision. They decide in TaskFlow, not here.",
+  inputSchema: object({}),
+  schema: z.object({}),
+  async run() {
+    const rows = await prisma.suggestion.findMany({
+      where: { status: "PENDING" },
+      select: { id: true, kind: true, title: true, reason: true, confidence: true, source: true, dealId: true },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return { count: rows.length, suggestions: rows };
+  },
+});
+
 export const CRM_TOOLS: McpTool[] = [
+  suggestLead,
+  suggestDealChange,
+  listSuggestions,
   listCompanies,
   getCompany,
   upsertCompanyTool,
