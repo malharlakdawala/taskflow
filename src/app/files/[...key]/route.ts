@@ -4,7 +4,7 @@ import { canReadFile } from "@/lib/file-access";
 import { getFile } from "@/lib/storage";
 
 /**
- * Serves attachments and inline images stored in D1, to approved members who
+ * Serves attachments and inline images (src/lib/storage.ts), to approved members who
  * can see the place the file is used (src/lib/file-access.ts).
  * Not under /api/ so the URLs read naturally in pasted links.
  *

@@ -53,9 +53,16 @@
 			"database_id": "5c136d0f-e9eb-4c75-975f-eede37861aca",
 			"migrations_dir": "migrations"
 		}
+	],
+	// Uploaded files. Private: only the Worker reads it (src/lib/storage.ts).
+	"r2_buckets": [
+		{
+			"binding": "FILES",
+			"bucket_name": "taskflow-files"
+		}
 	]
-	// No `services` (WORKER_SELF_REFERENCE), `r2_buckets`, or `images` binding:
+	// No `services` (WORKER_SELF_REFERENCE), or `images` binding:
 	// TaskFlow has no ISR/SSG pages (see open-next.config.ts) and no next/image
 	// usage, so the revalidation queue and image-optimization bindings those
-	// would support are unused. R2 also isn't enabled on this Cloudflare account.
+	// would support are unused.
 }

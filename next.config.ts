@@ -13,6 +13,12 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 const isCloudflareBuild = process.env.TASKFLOW_BUILD_TARGET === "cloudflare";
 
 const nextConfig: NextConfig = {
+  experimental: {
+    // Next cuts request bodies at 10 MB when a proxy runs. Uploads go to 25 MB
+    // (MAX_UPLOAD_BYTES), plus room for the multipart wrapping and for the
+    // route to answer a slightly larger file with a proper "too big".
+    proxyClientMaxBodySize: "30mb",
+  },
   // OpenNext's Node.js-middleware bundling step copies traced files into
   // `.next/standalone/...`, which only exists when this is set. Turbopack
   // builds apparently produce it by some other path; the `--webpack` build
