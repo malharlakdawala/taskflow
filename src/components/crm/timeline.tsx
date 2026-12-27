@@ -27,11 +27,13 @@ const TYPES: { value: Loggable; label: string }[] = [
 const PAGE = 50;
 
 /** A record's history, with a box to add to it. */
-export function Timeline({ link, id, version = 0 }: {
-  link: "companyId" | "personId" | "dealId";
+export function Timeline({ link, id, version = 0, canAdd = true }: {
+  link: "companyId" | "personId" | "dealId" | "projectId";
   id: string;
   /** Change it to refetch, after something else on the page wrote history. */
   version?: number;
+  /** False for a read-only member: the history without the box to add to it. */
+  canAdd?: boolean;
 }) {
   const url = `/api/crm/activities?${link}=${id}&limit=${PAGE}`;
   const { data, error, isLoading, reload, setData } = useCrm<Activity[]>(`${url}&v=${version}`);
@@ -70,7 +72,7 @@ export function Timeline({ link, id, version = 0 }: {
 
   return (
     <Section title="Timeline">
-      <div className="mb-5 grid gap-2">
+      {canAdd && <div className="mb-5 grid gap-2">
         <div className="flex gap-2">
           <div className="w-32 shrink-0"><SimpleSelect label="Kind" value={type} onChange={setType} options={TYPES} /></div>
           <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title (optional)" aria-label="Title" maxLength={300} />
@@ -79,7 +81,7 @@ export function Timeline({ link, id, version = 0 }: {
         <Button size="sm" className="justify-self-end" disabled={isSaving || (!title.trim() && !hasBody)} onClick={() => void add()}>
           {isSaving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />} Add to timeline
         </Button>
-      </div>
+      </div>}
       {isLoading ? <Empty>Loading…</Empty> : error ? <Empty>{error}</Empty> : data!.length === 0 ? <Empty>Nothing has happened yet.</Empty> : (
         <ol className="space-y-4">
           {data!.map((item) => {

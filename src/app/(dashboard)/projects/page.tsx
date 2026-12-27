@@ -132,9 +132,9 @@ export default function ProjectsPage() {
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               <ProjectDot color={project.color} />
-              {/* The name is the way into the work: a list filtered to it. */}
+              {/* The name opens the project's home page. */}
               <Link
-                href={`/list?project=${project.id}`}
+                href={`/projects/${project.id}`}
                 className="truncate rounded hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
               >
                 {project.name}

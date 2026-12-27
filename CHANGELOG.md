@@ -10,16 +10,24 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
 
 ## [Unreleased]
 
-**Migrations:** `0007_crm.sql`, `0008_lead_agent.sql`. Apply them before deploying.
+**Migrations:** `0007_crm.sql`, `0008_lead_agent.sql`,
+`0009_project_hub.sql`. Apply them before deploying.
 
 ### Changed
 
+- A project or company that still has docs or files can no longer be deleted.
 - **New uploads are stored in Cloudflare R2** and may be up to 25 MB (was 10).
   Existing files stay in D1 and keep working. Create the bucket before
   deploying: `npx wrangler r2 bucket create taskflow-files`.
 
 ### Added
 
+- **Project home pages** with an overview, docs, files and links, and activity.
+  Companies have docs and files too.
+- **Docs and private notes** that save by themselves. Select text, or put the
+  cursor on a line, and turn it into a task. Only you can open your notes.
+- **Docs and files over MCP**: `list_docs`, `get_doc`, `create_doc`,
+  `append_to_doc`, `list_files`, `add_link`.
 - **Approvals.** An agent can propose leads and deal changes over MCP
   (`suggest_lead`, `suggest_deal_change`, `list_suggestions`). Nothing is saved
   until a member approves it, and a dismissed lead is not proposed again.

@@ -42,7 +42,7 @@ function requireCrm(actor: AppUser) {
   }
 }
 
-function crmTool<S extends z.ZodType>(tool: {
+export function crmTool<S extends z.ZodType>(tool: {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
