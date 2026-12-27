@@ -11,6 +11,7 @@ import {
   MAX_PAGE_LENGTH, PAGE_SUMMARY, RESOURCE_SELECT, linkKind, linkTitle, loadPage, pagesWhere, requirePlace, savePage, webUrl,
 } from "@/lib/hub";
 import { RESOURCE_LABEL_KEYS } from "@/lib/hub-types";
+import { projectFields, setFieldValue } from "@/lib/board-data";
 import { crmTool } from "@/lib/mcp/crm-tools";
 import { McpToolError, enumOf, object, str, type McpTool } from "@/lib/mcp/tool";
 
@@ -158,4 +159,35 @@ const addLinkTool = crmTool({
   },
 });
 
-export const HUB_TOOLS: McpTool[] = [listDocs, getDoc, createDoc, appendToDoc, listFiles, addLinkTool];
+const listFields = crmTool({
+  name: "list_fields",
+  description: "A project's own task fields, with the choices of each select field.",
+  inputSchema: object({ project: PLACE.project }, ["project"]),
+  schema: z.object({ project: z.string().trim().min(1) }),
+  async run(input, actor) {
+    const { projectId } = await resolvePlace(actor, input, "VIEWER");
+    return { fields: await projectFields(projectId!) };
+  },
+});
+
+const setField = crmTool({
+  name: "set_task_field",
+  description: "Fill in one of the project's own fields on a task. For a select field give the choice's name; a checkbox takes true or false; a date YYYY-MM-DD. Leave value out to clear it.",
+  inputSchema: object({ task_id: str("The task's UUID"), field: str("Field name"), value: str("The new value") }, ["task_id", "field"]),
+  schema: z.object({ task_id: z.uuid(), field: z.string().trim().min(1), value: z.string().optional() }),
+  async run(input, actor) {
+    const task = await prisma.task.findUnique({ where: { id: input.task_id }, select: { projectId: true } });
+    if (!task?.projectId || (await requirePlace(actor, { projectId: task.projectId }, "EDITOR"))) {
+      throw new McpToolError("No task with that id in a project you can edit");
+    }
+    const fields = await projectFields(task.projectId);
+    const field = fields.find((f) => f.name.toLowerCase() === input.field.toLowerCase());
+    if (!field) throw new McpToolError(`No field called "${input.field}". Fields: ${fields.map((f) => f.name).join(", ") || "none"}`);
+    const option = field.options.find((o) => o.name.toLowerCase() === input.value?.trim().toLowerCase());
+    const problem = await setFieldValue(input.task_id, field, option?.id ?? input.value ?? null);
+    if (problem) throw new McpToolError(field.type === "SELECT" ? `Choices: ${field.options.map((o) => o.name).join(", ")}` : problem);
+    return { success: true };
+  },
+});
+
+export const HUB_TOOLS: McpTool[] = [listFields, setField, listDocs, getDoc, createDoc, appendToDoc, listFiles, addLinkTool];

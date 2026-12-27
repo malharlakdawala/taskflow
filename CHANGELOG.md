@@ -11,7 +11,7 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
 ## [Unreleased]
 
 **Migrations:** `0007_crm.sql`, `0008_lead_agent.sql`,
-`0009_project_hub.sql`. Apply them before deploying.
+`0009_project_hub.sql`, `0010_boards.sql`. Apply them before deploying.
 
 ### Changed
 
@@ -22,6 +22,9 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
 
 ### Added
 
+- **Boards with your own fields.** Each project has a Board tab: add text,
+  number, date, choice, checkbox and link fields, edit them in a table, group a
+  drag-and-drop board by any choice, and save views for the team.
 - **Project home pages** with an overview, docs, files and links, and activity.
   Companies have docs and files too.
 - **Docs and private notes** that save by themselves. Select text, or put the
