@@ -1,19 +1,22 @@
 import "server-only";
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { atomicBatch, sqlValue } from "@/lib/d1-batch";
 import { prisma } from "@/lib/prisma";
 
 /**
- * Attachments and inline editor images are stored in D1 itself (StoredFile +
- * StoredFileChunk in prisma/schema.prisma) and served by the app at
- * /files/<key> (src/app/files/[...key]/route.ts), to signed-in members only.
+ * Attachments and inline editor images live in a private R2 bucket (the `FILES`
+ * binding) and are served by the app at /files/<key>
+ * (src/app/files/[...key]/route.ts), after an access check. The bucket has no
+ * public address of its own.
  *
- * D1 caps a single value at about 2 MB, so a file is split into 1 MB chunks,
- * all written in one atomic batch — a file is either fully stored or absent.
+ * Files uploaded before R2 was turned on are still in D1 (StoredFile +
+ * StoredFileChunk), so reads and deletes look in both. Without the binding,
+ * uploads go to D1 too, split into 1 MB chunks because D1 caps a value at
+ * about 2 MB, and written in one atomic batch.
  */
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // Held in memory while uploading; a Worker has 128 MB.
 export const FILES_PATH = "/files/";
 const CHUNK_BYTES = 1024 * 1024;
 
@@ -32,6 +35,11 @@ function db(): D1Database {
   return env.DB;
 }
 
+function bucket(): R2Bucket | undefined {
+  const { env } = getCloudflareContext() as unknown as { env: { FILES?: R2Bucket } };
+  return env.FILES;
+}
+
 /** The absolute URL a key is served at, from whichever hostname was used. */
 export function fileUrl(origin: string, key: string): string {
   return `${origin}${FILES_PATH}${key.split("/").map(encodeURIComponent).join("/")}`;
@@ -39,6 +47,11 @@ export function fileUrl(origin: string, key: string): string {
 
 /** Stores bytes under `key`, replacing any file already there. */
 export async function putFile(key: string, bytes: ArrayBuffer, contentType: string): Promise<void> {
+  const files = bucket();
+  if (files) {
+    await files.put(key, bytes, { httpMetadata: { contentType } });
+    return;
+  }
   const chunks: ArrayBuffer[] = [];
   for (let offset = 0; offset < bytes.byteLength || offset === 0; offset += CHUNK_BYTES) {
     chunks.push(bytes.slice(offset, offset + CHUNK_BYTES));
@@ -96,6 +109,14 @@ function toBytes(value: unknown): Uint8Array {
 }
 
 export async function getFile(key: string): Promise<StoredFileBody | null> {
+  const object = await bucket()?.get(key);
+  if (object) {
+    return {
+      bytes: new Uint8Array(await object.arrayBuffer()),
+      contentType: object.httpMetadata?.contentType ?? "application/octet-stream",
+      size: object.size,
+    };
+  }
   const [meta, chunks] = await db().batch([
     db().prepare(`SELECT "contentType", "size" FROM "StoredFile" WHERE "key" = ?`).bind(key),
     db().prepare(`SELECT "data" FROM "StoredFileChunk" WHERE "key" = ? ORDER BY "index"`).bind(key),
@@ -112,8 +133,9 @@ export async function getFile(key: string): Promise<StoredFileBody | null> {
   return { bytes, contentType: file.contentType, size: file.size };
 }
 
-/** Removes a file; its chunks go with it (ON DELETE CASCADE). */
+/** Removes a file from wherever it is; D1 chunks go with it (ON DELETE CASCADE). */
 export async function deleteFile(key: string): Promise<void> {
+  await bucket()?.delete(key);
   await db().prepare(`DELETE FROM "StoredFile" WHERE "key" = ?`).bind(sqlValue(key)).run();
 }
 

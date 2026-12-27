@@ -12,6 +12,12 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
 
 **Migrations:** `0007_crm.sql`. Apply it before deploying.
 
+### Changed
+
+- **New uploads are stored in Cloudflare R2** and may be up to 25 MB (was 10).
+  Existing files stay in D1 and keep working. Create the bucket before
+  deploying: `npx wrangler r2 bucket create taskflow-files`.
+
 ### Added
 
 - **CRM.** Companies, people and deals, with a drag-and-drop pipeline whose
