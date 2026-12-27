@@ -8,7 +8,7 @@ import { likeTerm } from "@/lib/d1-batch";
 import { toPlainText } from "@/lib/utils";
 import { listActivities, recordActivity } from "@/lib/crm/activity";
 import { projectVisibility } from "@/lib/crm/http";
-import { addSuggestion } from "@/lib/crm/suggestions";
+import { applyFinding } from "@/lib/crm/suggestions";
 import { dealChangeSchema, leadSchema } from "@/lib/crm/suggestion-schema";
 import { normalizeDomain, normalizeEmail } from "@/lib/crm/identity";
 import {
@@ -533,13 +533,13 @@ const logActivity = crmTool({
   },
 });
 
-const suggestionBasics = {
+const findingBasics = {
   reason: z.string().trim().min(1).max(2000),
   confidence: z.enum(["HIGH", "MEDIUM", "LOW"]).optional(),
   source: z.string().trim().min(1).max(50),
   external_id: z.string().trim().min(1).max(300),
 };
-const SUGGESTION_FIELDS = {
+const FINDING_FIELDS = {
   reason: str("Why, in one or two plain sentences a teammate can check. Say what is a guess."),
   confidence: enumOf(["HIGH", "MEDIUM", "LOW"], "Defaults to MEDIUM"),
   source: str("Where you found it: gmail, whatsapp, fathom"),
@@ -553,10 +553,10 @@ const checked = <T>(schema: z.ZodType<T>, value: unknown): T => {
   throw new McpToolError(`${issue.path.join(".")}: ${issue.message}`);
 };
 
-const suggestLead = crmTool({
-  name: "suggest_lead",
+const recordLead = crmTool({
+  name: "record_lead",
   description:
-    "Propose a new lead for a person to approve. Nothing is added to the CRM until they do. Use this, not create_deal, for anything you found on your own. Check list_deals first. The same source and external_id is only ever queued once, and is ignored if it was dismissed.",
+    "Add a lead you found in a message or meeting: company, contact and deal in one go, matched to existing records. It is saved right away, with your reason on the timeline. Check list_deals first. The same source and external_id is only ever added once, even if someone deletes the deal.",
   inputSchema: object(
     {
       deal_title: str("What the deal is, e.g. Acme: website redesign"),
@@ -572,7 +572,7 @@ const suggestLead = crmTool({
       description: str("What they want"),
       lead_source: str("Channel, or who referred them. Defaults to source."),
       ...SIGNAL_FIELDS,
-      ...SUGGESTION_FIELDS,
+      ...FINDING_FIELDS,
     },
     ["deal_title", "reason", "source", "external_id"]
   ),
@@ -590,7 +590,7 @@ const suggestLead = crmTool({
     description: z.string().optional(),
     lead_source: z.string().optional(),
     ...signalFields,
-    ...suggestionBasics,
+    ...findingBasics,
   }),
   async run(input, actor) {
     const personName = input.person_name || input.person_email;
@@ -612,7 +612,7 @@ const suggestLead = crmTool({
         lastContactAt: parseDate(input.last_contact_at)?.toISOString(),
       },
     });
-    const result = await addSuggestion({
+    const result = await applyFinding({
       kind: "NEW_LEAD",
       title: input.deal_title,
       reason: input.reason,
@@ -622,14 +622,14 @@ const suggestLead = crmTool({
       createdById: actor.id,
       payload,
     });
-    return { created: result.created, status: result.status, suggestion_id: result.id };
+    return { applied: result.applied, deal_id: result.dealId };
   },
 });
 
-const suggestDealChange = crmTool({
-  name: "suggest_deal_change",
+const recordDealChange = crmTool({
+  name: "record_deal_change",
   description:
-    "Propose a change to an existing deal for a person to approve: a new stage, value, score or next step. Give only what should change.",
+    "Change an existing deal because of something you found: a new stage, value, score or next step. It is saved right away, with your reason on the timeline. Give only what should change.",
   inputSchema: object(
     {
       deal_id: str("The deal's UUID"),
@@ -638,7 +638,7 @@ const suggestDealChange = crmTool({
       value: { type: "number", description: "Only if stated" },
       currency: str("3-letter code"),
       ...SIGNAL_FIELDS,
-      ...SUGGESTION_FIELDS,
+      ...FINDING_FIELDS,
     },
     ["deal_id", "reason", "source", "external_id"]
   ),
@@ -649,7 +649,7 @@ const suggestDealChange = crmTool({
     value: z.number().optional(),
     currency: z.string().optional(),
     ...signalFields,
-    ...suggestionBasics,
+    ...findingBasics,
   }),
   async run(input, actor) {
     const deal = await prisma.deal.findUnique({
@@ -670,7 +670,7 @@ const suggestDealChange = crmTool({
     if (Object.values(payload).every((value) => value === undefined)) {
       throw new McpToolError("Say what should change");
     }
-    const result = await addSuggestion({
+    const result = await applyFinding({
       kind: "DEAL_CHANGE",
       dealId: input.deal_id,
       title: input.stage ? `${deal.title}: move to ${input.stage}` : `${deal.title}: update`,
@@ -681,30 +681,13 @@ const suggestDealChange = crmTool({
       createdById: actor.id,
       payload,
     });
-    return { created: result.created, status: result.status, suggestion_id: result.id };
-  },
-});
-
-const listSuggestions = crmTool({
-  name: "list_suggestions",
-  description: "Leads and deal changes still waiting for a person's decision. They decide in TaskFlow, not here.",
-  inputSchema: object({}),
-  schema: z.object({}),
-  async run() {
-    const rows = await prisma.suggestion.findMany({
-      where: { status: "PENDING" },
-      select: { id: true, kind: true, title: true, reason: true, confidence: true, source: true, dealId: true },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    });
-    return { count: rows.length, suggestions: rows };
+    return { applied: result.applied, deal_id: result.dealId };
   },
 });
 
 export const CRM_TOOLS: McpTool[] = [
-  suggestLead,
-  suggestDealChange,
-  listSuggestions,
+  recordLead,
+  recordDealChange,
   listCompanies,
   getCompany,
   upsertCompanyTool,

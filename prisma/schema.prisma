@@ -858,12 +858,12 @@ model Activity {
   @@index([taskId], map: "Activity_taskId_idx")
 }
 
-/// A CRM change an agent proposed, waiting for (or after) a person's decision.
+/// A CRM change an agent found and applied. PENDING only if applying it failed.
 model Suggestion {
   id          String    @id @default(uuid())
   /// NEW_LEAD or DEAL_CHANGE. The shape of `payload` follows from it.
   kind        String
-  /// PENDING, APPROVED or DISMISSED.
+  /// PENDING or APPROVED (applied).
   status      String    @default("PENDING")
   title       String
   reason      String

@@ -28,9 +28,9 @@ throwing database errors — see [Updating](README.md#updating) for the procedur
   cursor on a line, and turn it into a task. Only you can open your notes.
 - **Docs and files over MCP**: `list_docs`, `get_doc`, `create_doc`,
   `append_to_doc`, `list_files`, `add_link`.
-- **Approvals.** An agent can propose leads and deal changes over MCP
-  (`suggest_lead`, `suggest_deal_change`, `list_suggestions`). Nothing is saved
-  until a member approves it, and a dismissed lead is not proposed again.
+- **A lead agent can keep the CRM up to date** over MCP with `record_lead` and
+  `record_deal_change`. Each source item is applied once, and the reason goes on
+  the deal's timeline.
 - **Deals carry a next step, score, lead source and last contact date.**
 - **CRM.** Companies, people and deals, with a drag-and-drop pipeline whose
   stages you can edit. Winning a deal can create a project linked to the client.

@@ -17,7 +17,6 @@ import {
   Zap,
   Handshake,
   NotebookPen,
-  Inbox,
   Building2,
   Users,
 } from "lucide-react";
@@ -40,7 +39,6 @@ const navigation = [
   { name: "Calendar", href: "/calendar", icon: Calendar },
   { name: "Projects", href: "/projects", icon: FolderKanban },
   { name: "Notes", href: "/notes", icon: NotebookPen },
-  { name: "Approvals", href: "/approvals", icon: Inbox },
   { name: "Deals", href: "/deals", icon: Handshake },
   { name: "Companies", href: "/companies", icon: Building2 },
   { name: "People", href: "/people", icon: Users },
