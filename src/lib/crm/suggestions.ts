@@ -3,37 +3,16 @@ import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
+import { recordActivityQuietly } from "@/lib/crm/activity";
 import { CrmInputError, createDeal, moveDeal, upsertCompany, upsertPerson } from "@/lib/crm/records";
 import { dealChangeSchema, leadSchema, type DealChange, type Lead } from "@/lib/crm/suggestion-schema";
 
 /**
- * Changes an agent proposes and a person decides on. Nothing touches the CRM
- * until a suggestion is approved. `source` + `externalId` is unique and
- * decided rows are kept, so a daily run cannot bring back what was dismissed.
+ * Leads and deal changes an agent found, applied as soon as they arrive. Each
+ * is also kept as a row with the agent's reason: `source` + `externalId` is
+ * unique, so a run that sees the same message twice changes nothing, and a
+ * lead somebody deleted from the CRM is not added again.
  */
-
-const USER = { id: true, name: true, email: true, avatarUrl: true } satisfies Prisma.UserSelect;
-
-export const SUGGESTION_SELECT = {
-  id: true,
-  kind: true,
-  status: true,
-  title: true,
-  reason: true,
-  confidence: true,
-  payload: true,
-  source: true,
-  dealId: true,
-  deal: { select: { id: true, title: true, currency: true, stage: { select: { name: true } } } },
-  createdBy: { select: USER },
-  createdAt: true,
-} satisfies Prisma.SuggestionSelect;
-
-type SuggestionRow = Prisma.SuggestionGetPayload<{ select: typeof SUGGESTION_SELECT }>;
-
-export function serializeSuggestion(row: SuggestionRow) {
-  return { ...row, payload: JSON.parse(row.payload) as Lead | DealChange };
-}
 
 type NewSuggestion = {
   title: string;
@@ -44,15 +23,23 @@ type NewSuggestion = {
   createdById: string;
 } & ({ kind: "NEW_LEAD"; payload: Lead } | { kind: "DEAL_CHANGE"; payload: DealChange; dealId: string });
 
-/** Queues a suggestion. The same source item again returns the first one, whatever was decided. */
-export async function addSuggestion(input: NewSuggestion) {
+/** Applies a finding once. `applied` is false when this source item was already handled. */
+export async function applyFinding(input: NewSuggestion): Promise<{ applied: boolean; dealId: string | null }> {
+  const row = await addSuggestion(input);
+  // Still PENDING means an earlier attempt failed half way, so it is tried again.
+  const result = row.status === "PENDING" ? await applySuggestion(row.id, input.createdById) : null;
+  return result ? { applied: true, dealId: result.dealId } : { applied: false, dealId: row.dealId };
+}
+
+/** Keeps the finding. The same source item again returns the first row. */
+async function addSuggestion(input: NewSuggestion) {
   const key = { source: input.source, externalId: input.externalId };
   const find = () =>
-    prisma.suggestion.findUnique({ where: { source_externalId: key }, select: { id: true, status: true } });
+    prisma.suggestion.findUnique({ where: { source_externalId: key }, select: { id: true, status: true, dealId: true } });
   const existing = await find();
-  if (existing) return { ...existing, created: false };
+  if (existing) return existing;
   try {
-    const row = await prisma.suggestion.create({
+    return await prisma.suggestion.create({
       data: {
         ...key,
         kind: input.kind,
@@ -63,14 +50,13 @@ export async function addSuggestion(input: NewSuggestion) {
         createdById: input.createdById,
         dealId: input.kind === "DEAL_CHANGE" ? input.dealId : null,
       },
-      select: { id: true, status: true },
+      select: { id: true, status: true, dealId: true },
     });
-    return { ...row, created: true };
   } catch (error) {
     // Two runs at once: the other one's row is the answer.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const row = await find();
-      if (row) return { ...row, created: false };
+      if (row) return row;
     }
     throw error;
   }
@@ -117,18 +103,31 @@ async function applyChange(dealId: string, change: DealChange, source: string, u
   if (Object.keys(data).length > 0) await prisma.deal.update({ where: { id: dealId }, data });
 }
 
+/** Puts what changed and why on the timeline, so a person can check it and undo it. */
+async function noteReason(row: { kind: string; reason: string; source: string }, dealId: string, userId: string) {
+  const deal = await prisma.deal.findUnique({ where: { id: dealId }, select: { companyId: true, nextStep: true } });
+  await recordActivityQuietly({
+    type: "NOTE",
+    title: row.kind === "NEW_LEAD" ? "Lead added automatically" : "Deal updated automatically",
+    body: [row.reason, deal?.nextStep && `Next step: ${deal.nextStep}`].filter(Boolean).join("\n\n"),
+    source: row.source,
+    actorId: userId,
+    dealId,
+    companyId: deal?.companyId,
+  });
+}
+
 /**
- * Approves or dismisses. Returns null when it was already decided. The row is
- * claimed before anything is applied, so two people approving at the same
- * moment cannot create the deal twice; a failed apply puts it back.
+ * Returns null when it was already applied. The row is claimed before anything
+ * changes, so two runs at the same moment cannot create the deal twice; a
+ * failed apply puts it back.
  */
-export async function decideSuggestion(id: string, approve: boolean, userId: string) {
+async function applySuggestion(id: string, userId: string): Promise<{ dealId: string } | null> {
   const claimed = await prisma.suggestion.updateMany({
     where: { id, status: "PENDING" },
-    data: { status: approve ? "APPROVED" : "DISMISSED", decidedById: userId, decidedAt: new Date() },
+    data: { status: "APPROVED", decidedById: userId, decidedAt: new Date() },
   });
   if (claimed.count === 0) return null;
-  if (!approve) return { dealId: null };
 
   try {
     const row = await prisma.suggestion.findUniqueOrThrow({ where: { id } });
@@ -136,17 +135,19 @@ export async function decideSuggestion(id: string, approve: boolean, userId: str
       const dealId = await applyLead(leadSchema.parse(JSON.parse(row.payload)), row.source, userId);
       // The deal exists now. Failing to link it must not reopen the suggestion.
       await prisma.suggestion.update({ where: { id }, data: { dealId } }).catch(console.error);
+      await noteReason(row, dealId, userId);
       return { dealId };
     }
     if (!row.dealId) throw new CrmInputError("That deal no longer exists");
     await applyChange(row.dealId, dealChangeSchema.parse(JSON.parse(row.payload)), row.source, userId);
+    await noteReason(row, row.dealId, userId);
     return { dealId: row.dealId };
   } catch (error) {
     await prisma.suggestion.update({
       where: { id },
       data: { status: "PENDING", decidedById: null, decidedAt: null },
     });
-    if (error instanceof z.ZodError) throw new CrmInputError("This suggestion can't be read any more. Dismiss it.");
+    if (error instanceof z.ZodError) throw new CrmInputError("That finding can't be read any more");
     throw error;
   }
 }
